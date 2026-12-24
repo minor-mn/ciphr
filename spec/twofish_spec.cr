@@ -53,6 +53,12 @@ describe Ciphr::Twofish do
     end
   end
 
+  it "does not show the key in inspect" do
+    cipher = Ciphr::Twofish.new(Bytes.new(16))
+    cipher.inspect.should eq(cipher.to_s)
+    cipher.pretty_inspect.should eq(cipher.to_s)
+  end
+
   it "rejects invalid key sizes" do
     [0, 15, 33].each do |size|
       expect_raises(ArgumentError) { Ciphr::Twofish.new(Bytes.new(size)) }

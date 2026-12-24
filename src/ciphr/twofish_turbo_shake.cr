@@ -1,13 +1,9 @@
 require "crypto/subtle"
+require "./authentication_error"
 require "./digest/turbo_shake"
 require "./twofish"
 
 module Ciphr
-  # Raised when encrypted data fails authentication: it was modified,
-  # truncated, or the key, nonce or associated data is wrong.
-  class AuthenticationError < Exception
-  end
-
   # Authenticated encryption with Twofish-256-CTR and TurboSHAKE256
   # (encrypt-then-MAC).
   #
@@ -117,6 +113,11 @@ module Ciphr
         box.open(chunk_nonce, chunk[0, size], chunk[size, TAG_SIZE], Bytes.empty, plaintext[0, size])
         output.write(plaintext[0, size])
       end
+    end
+
+    # Does not reveal the key.
+    def inspect(io : IO) : Nil
+      to_s(io)
     end
 
     # Encrypts into *ciphertext* and *tag*.

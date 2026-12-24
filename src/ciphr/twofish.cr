@@ -120,6 +120,11 @@ module Ciphr
       store(decrypt(decode(src, 0), decode(src, 4), decode(src, 8), decode(src, 12)), dst)
     end
 
+    # Does not reveal the key.
+    def inspect(io : IO) : Nil
+      to_s(io)
+    end
+
     # Encrypts one block given and returned as four little-endian words.
     private def encrypt(r0 : UInt32, r1 : UInt32, r2 : UInt32, r3 : UInt32) : {UInt32, UInt32, UInt32, UInt32}
       k = @subkeys.to_unsafe
