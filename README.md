@@ -84,6 +84,20 @@ signature is the 64-byte concatenation `r || s`.
 key.verify(message, signature) # => true or false
 ```
 
+### P-256 private keys
+
+`Ciphr::P256::PrivateKey` signs with ES256. The same message always gets the same
+signature (deterministic ECDSA, RFC 6979).
+
+```crystal
+key = Ciphr::P256::PrivateKey.generate
+signature = key.sign(message)             # => Bytes (64 bytes, r || s)
+key.public_key.verify(message, signature) # => true
+
+key.to_slice                            # => Bytes (32 bytes), to store the key
+Ciphr::P256::PrivateKey.new(stored_key) # raises Ciphr::P256::InvalidPrivateKey
+```
+
 ### RSA public keys
 
 `Ciphr::RSA::PublicKey` verifies RS256 signatures (RSA PKCS#1 v1.5 with SHA-256).
