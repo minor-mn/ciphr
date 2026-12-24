@@ -33,38 +33,43 @@ module Ciphr::P256
       a[index >> 6].bit(index & 63) == 1
     end
 
-    # Returns *a* + *b* mod 2^256 and the carry out.
-    def self.add(a : Limbs, b : Limbs) : {Limbs, Bool}
+    # Encodes an integer as 32 bytes big-endian.
+    def self.encode(a : Limbs) : Bytes
+      bytes = Bytes.new(32)
+      4.times { |i| IO::ByteFormat::BigEndian.encode(a[3 - i], bytes[i * 8, 8]) }
+      bytes
+    end
+
+    # Returns *a* + *b* mod 2^256 and the carry out (0 or 1). Constant-time.
+    def self.add(a : Limbs, b : Limbs) : {Limbs, UInt64}
       result = uninitialized Limbs
-      carry = false
+      carry = 0_u64
       4.times do |i|
-        sum = a[i] &+ b[i]
-        overflow = sum < a[i]
-        if carry
-          sum &+= 1
-          overflow ||= sum == 0
-        end
-        result[i] = sum
-        carry = overflow
+        sum = a[i].to_u128! &+ b[i] &+ carry
+        result[i] = sum.to_u64!
+        carry = (sum >> 64).to_u64!
       end
       {result, carry}
     end
 
-    # Returns *a* - *b* mod 2^256 and the borrow out.
-    def self.sub(a : Limbs, b : Limbs) : {Limbs, Bool}
+    # Returns *a* - *b* mod 2^256 and the borrow out (0 or 1). Constant-time.
+    def self.sub(a : Limbs, b : Limbs) : {Limbs, UInt64}
       result = uninitialized Limbs
-      borrow = false
+      borrow = 0_u64
       4.times do |i|
-        diff = a[i] &- b[i]
-        underflow = a[i] < b[i]
-        if borrow
-          underflow ||= diff == 0
-          diff &-= 1
-        end
-        result[i] = diff
-        borrow = underflow
+        difference = a[i].to_u128! &- b[i] &- borrow
+        result[i] = difference.to_u64!
+        borrow = (difference >> 64).to_u64! & 1
       end
       {result, borrow}
+    end
+
+    # Returns *a* if *condition* is 1, *b* if it is 0. Constant-time.
+    def self.select(condition : UInt64, a : Limbs, b : Limbs) : Limbs
+      mask = 0_u64 &- condition
+      result = uninitialized Limbs
+      4.times { |i| result[i] = b[i] ^ (mask & (a[i] ^ b[i])) }
+      result
     end
   end
 
@@ -74,7 +79,9 @@ module Ciphr::P256
   # `#pow` and `#inverse` are in Montgomery form; see `#to_montgomery`.
   # `#add` and `#sub` work in either form.
   #
-  # Operations are not constant-time: use them on public data only.
+  # The operations have no branches or memory accesses that depend on the
+  # operands, except on the exponent of `#pow`. The compiler gives no guarantee
+  # beyond that.
   #
   # :nodoc:
   class Modulus
@@ -106,8 +113,8 @@ module Ciphr::P256
 
     # Reduces any 256-bit integer. One subtraction is enough since m > 2^255.
     def reduce(a : Limbs) : Limbs
-      a, _ = UInt256.sub(a, @value) if UInt256.compare(a, @value) >= 0
-      a
+      difference, borrow = UInt256.sub(a, @value)
+      UInt256.select(borrow, a, difference)
     end
 
     # Returns *a* + *b* mod m. Both operands must be less than m.
@@ -117,9 +124,9 @@ module Ciphr::P256
 
     # Returns *a* - *b* mod m. Both operands must be less than m.
     def sub(a : Limbs, b : Limbs) : Limbs
-      diff, borrow = UInt256.sub(a, b)
-      diff, _ = UInt256.add(diff, @value) if borrow
-      diff
+      difference, borrow = UInt256.sub(a, b)
+      corrected, _ = UInt256.add(difference, @value)
+      UInt256.select(borrow, corrected, difference)
     end
 
     # Returns the Montgomery product *a* * *b* / R mod m.
@@ -128,29 +135,32 @@ module Ciphr::P256
       t = StaticArray(UInt64, 6).new(0_u64)
 
       4.times do |i|
+        # t += a * b[i]
         carry = 0_u64
         4.times do |j|
-          t[j], carry = Modulus.multiply_add(t[j], a[j], b[i], carry)
+          sum = a[j].to_u128! &* b[i] &+ t[j] &+ carry
+          t[j] = sum.to_u64!
+          carry = (sum >> 64).to_u64!
         end
-        sum = t[4] &+ carry
-        t[5] = sum < carry ? 1_u64 : 0_u64
-        t[4] = sum
+        sum = t[4].to_u128! &+ carry
+        t[4] = sum.to_u64!
+        t[5] = (sum >> 64).to_u64!
 
+        # t = (t + q * m) / 2^64, where q makes the lowest limb zero
         q = t[0] &* @n0
-        _, carry = Modulus.multiply_add(t[0], q, m[0], 0_u64)
+        sum = q.to_u128! &* m[0] &+ t[0]
+        carry = (sum >> 64).to_u64!
         1.upto(3) do |j|
-          t[j - 1], carry = Modulus.multiply_add(t[j], q, m[j], carry)
+          sum = q.to_u128! &* m[j] &+ t[j] &+ carry
+          t[j - 1] = sum.to_u64!
+          carry = (sum >> 64).to_u64!
         end
-        sum = t[4] &+ carry
-        t[3] = sum
-        t[4] = t[5] &+ (sum < carry ? 1_u64 : 0_u64)
+        sum = t[4].to_u128! &+ carry
+        t[3] = sum.to_u64!
+        t[4] = t[5] &+ (sum >> 64).to_u64!
       end
 
-      result = Limbs[t[0], t[1], t[2], t[3]]
-      if t[4] != 0 || UInt256.compare(result, m) >= 0
-        result, _ = UInt256.sub(result, m)
-      end
-      result
+      Modulus.subtract_once(Limbs[t[0], t[1], t[2], t[3]], t[4], m)
     end
 
     # Converts an integer less than m into Montgomery form.
@@ -164,7 +174,7 @@ module Ciphr::P256
     end
 
     # Returns *a* ^ *exponent* mod m; *a* and the result are in Montgomery
-    # form, *exponent* is a plain integer.
+    # form, *exponent* is a plain integer. The time depends on *exponent*.
     def pow(a : Limbs, exponent : Limbs) : Limbs
       result = @one
       255.downto(0) do |index|
@@ -183,30 +193,15 @@ module Ciphr::P256
 
     protected def self.add(a : Limbs, b : Limbs, modulus : Limbs) : Limbs
       sum, carry = UInt256.add(a, b)
-      sum, _ = UInt256.sub(sum, modulus) if carry || UInt256.compare(sum, modulus) >= 0
-      sum
+      subtract_once(sum, carry, modulus)
     end
 
-    # Returns *t* + *a* * *b* + *carry* as {low, high} 64-bit halves.
-    protected def self.multiply_add(t : UInt64, a : UInt64, b : UInt64, carry : UInt64) : {UInt64, UInt64}
-      mask = 0xffffffff_u64
-      a_low, a_high = a & mask, a >> 32
-      b_low, b_high = b & mask, b >> 32
-
-      low_low = a_low &* b_low
-      low_high = a_low &* b_high
-      high_low = a_high &* b_low
-      high_high = a_high &* b_high
-
-      middle = (low_low >> 32) &+ (low_high & mask) &+ (high_low & mask)
-      low = (low_low & mask) | (middle << 32)
-      high = high_high &+ (low_high >> 32) &+ (high_low >> 32) &+ (middle >> 32)
-
-      low &+= t
-      high &+= 1 if low < t
-      low &+= carry
-      high &+= 1 if low < carry
-      {low, high}
+    # Returns *carry* * 2^256 + *a*, which must be less than twice the
+    # *modulus*, reduced.
+    protected def self.subtract_once(a : Limbs, carry : UInt64, modulus : Limbs) : Limbs
+      difference, borrow = UInt256.sub(a, modulus)
+      # Already reduced if the subtraction borrows more than the carry.
+      UInt256.select(borrow & (carry ^ 1), a, difference)
     end
   end
 
