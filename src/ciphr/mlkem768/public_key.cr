@@ -21,7 +21,7 @@ module Ciphr::MLKEM768
   # ciphertext, secret = key.encapsulate        # send the ciphertext
   # ```
   class PublicKey
-    alias Vector = StaticArray(Polynomial::Element, 3)
+    alias Vector = Polynomial::Vector
 
     # Bits per coefficient in the two parts of the ciphertext.
     private DU = 10
@@ -84,18 +84,18 @@ module Ciphr::MLKEM768
 
     # K-PKE.Encrypt (algorithm 14).
     protected def encrypt(message : Bytes, randomness : Bytes) : Bytes
-      y = Vector.new { |i| Polynomial.ntt(Polynomial.sample_noise(randomness, i)) }
+      y = Vector.new { |i| Polynomial.ntt!(Polynomial.sample_noise(randomness, i)) }
 
       ciphertext = Bytes.new(CIPHERTEXT_SIZE)
       3.times do |i|
-        u = Polynomial.inverse_ntt(Polynomial.dot(@columns[i], y))
-        u = Polynomial.add(u, Polynomial.sample_noise(randomness, 3 + i))
+        u = Polynomial.inverse_ntt!(Polynomial.dot(@columns[i], y))
+        u = Polynomial.add!(u, Polynomial.sample_noise(randomness, 3 + i))
         Polynomial.encode(Polynomial.compress(u, DU), DU, ciphertext[320 * i, 320])
       end
 
-      v = Polynomial.inverse_ntt(Polynomial.dot(@t, y))
-      v = Polynomial.add(v, Polynomial.sample_noise(randomness, 6))
-      v = Polynomial.add(v, Polynomial.decompress(Polynomial.decode(message, 1), 1))
+      v = Polynomial.inverse_ntt!(Polynomial.dot(@t, y))
+      v = Polynomial.add!(v, Polynomial.sample_noise(randomness, 6))
+      v = Polynomial.add!(v, Polynomial.decompress(Polynomial.decode(message, 1), 1))
       Polynomial.encode(Polynomial.compress(v, DV), DV, ciphertext[960, 128])
       ciphertext
     end

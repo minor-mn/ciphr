@@ -12,9 +12,16 @@ module Ciphr::MLKEM768
   # Except for `sample_ntt`, this runs on secret data: there must be no branch,
   # table index, division or overflow-checked operation that depends on a value.
   #
+  # An element is a reference: as a `StaticArray`, LLVM would take seconds to
+  # compile the copies. The methods whose names say so change their argument.
+  #
   # :nodoc:
   module Polynomial
-    alias Element = StaticArray(UInt32, 256)
+    alias Element = Slice(UInt32)
+
+    SIZE = 256
+
+    alias Vector = StaticArray(Element, 3)
 
     # 17 ^ BitRev7(i)
     private ZETAS = StaticArray(UInt32, 128).new { |i| power(reverse(i)) }
@@ -22,18 +29,20 @@ module Ciphr::MLKEM768
     # 17 ^ (2 BitRev7(i) + 1)
     private GAMMAS = StaticArray(UInt32, 128).new { |i| power(2 * reverse(i) + 1) }
 
-    def self.add(a : Element, b : Element) : Element
+    # Adds *b* to *a*.
+    def self.add!(a : Element, b : Element) : Element
       256.times { |i| a.to_unsafe[i] = subtract_once(a.unsafe_fetch(i) &+ b.unsafe_fetch(i)) }
       a
     end
 
-    def self.sub(a : Element, b : Element) : Element
+    # Subtracts *b* from *a*.
+    def self.sub!(a : Element, b : Element) : Element
       256.times { |i| a.to_unsafe[i] = subtract_once(a.unsafe_fetch(i) &+ Q &- b.unsafe_fetch(i)) }
       a
     end
 
-    # Algorithm 9
-    def self.ntt(a : Element) : Element
+    # Transforms *a* (algorithm 9).
+    def self.ntt!(a : Element) : Element
       f = a.to_unsafe
       index = 1
       length = 128
@@ -55,8 +64,8 @@ module Ciphr::MLKEM768
       a
     end
 
-    # Algorithm 10
-    def self.inverse_ntt(a : Element) : Element
+    # Transforms *a* back (algorithm 10).
+    def self.inverse_ntt!(a : Element) : Element
       f = a.to_unsafe
       index = 127
       length = 2
@@ -82,15 +91,15 @@ module Ciphr::MLKEM768
 
     # Returns the sum of the products of the transforms in *a* and *b*
     # (algorithm 11).
-    def self.dot(a : StaticArray(Element, 3), b : StaticArray(Element, 3)) : Element
-      result = uninitialized Element
+    def self.dot(a : Vector, b : Vector) : Element
+      result = Element.new(SIZE)
       128.times do |i|
         gamma = GAMMAS.unsafe_fetch(i)
         c0 = c1 = 0_u32
         3.times do |j|
-          f, g = a.to_unsafe + j, b.to_unsafe + j
-          a0, a1 = f.as(UInt32*)[2 * i], f.as(UInt32*)[2 * i + 1]
-          b0, b1 = g.as(UInt32*)[2 * i], g.as(UInt32*)[2 * i + 1]
+          f, g = a.unsafe_fetch(j).to_unsafe, b.unsafe_fetch(j).to_unsafe
+          a0, a1 = f[2 * i], f[2 * i + 1]
+          b0, b1 = g[2 * i], g[2 * i + 1]
           c0 &+= a0 &* b0 &+ reduce(a1 &* b1) &* gamma
           c1 &+= a0 &* b1 &+ a1 &* b0
         end
@@ -108,7 +117,7 @@ module Ciphr::MLKEM768
       sponge.absorb(Bytes[column, row])
       sponge.pad(0x1f_u8)
 
-      result = uninitialized Element
+      result = Element.new(SIZE)
       block = uninitialized UInt8[168]
       count = 0
       while count < 256
@@ -135,7 +144,7 @@ module Ciphr::MLKEM768
       bytes = uninitialized UInt8[128]
       sponge.finish(0x1f_u8, bytes.to_slice)
 
-      result = uninitialized Element
+      result = Element.new(SIZE)
       256.times do |i|
         bits = bytes.unsafe_fetch(i >> 1).to_u32! >> (4 * (i & 1))
         x = (bits & 1) &+ (bits >> 1 & 1)
@@ -169,7 +178,7 @@ module Ciphr::MLKEM768
       buffer = 0_u32
       filled = 0
       offset = 0
-      Element.new do
+      Element.new(SIZE) do
         while filled < bits
           buffer |= src[offset].to_u32! << filled
           offset += 1
