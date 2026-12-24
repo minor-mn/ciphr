@@ -12,6 +12,16 @@ module Ciphr::Digest
       @buffer = Bytes.new(block_size)
     end
 
+    # Returns an independent copy of the digest in its current state.
+    def dup
+      copy = super
+      copy.buffer = @buffer.dup
+      copy
+    end
+
+    protected def buffer=(@buffer : Bytes)
+    end
+
     # Size in bytes of the blocks the compression function consumes.
     # This is the block size HMAC needs.
     def block_size : Int32

@@ -32,6 +32,22 @@ digest.update("a").update("bc")
 digest.final # => Bytes
 ```
 
+### TurboSHAKE and KangarooTwelve
+
+`Ciphr::Digest::TurboSHAKE128`, `TurboSHAKE256`, `KT128` and `KT256`
+(RFC 9861) implement the same interface, with a configurable output size.
+
+```crystal
+Ciphr::Digest::KT128.hexdigest("abc")         # 32-byte output (KT256: 64)
+Ciphr::Digest::TurboSHAKE128.hexdigest("abc") # 32-byte output (TurboSHAKE256: 64)
+
+# With a customization string and output size in bytes
+Ciphr::Digest::KT128.new(customization: "my app", digest_size: 100).update("abc").final
+
+# With a domain separation byte (0x01..0x7f, default 0x1f)
+Ciphr::Digest::TurboSHAKE128.new(domain: 0x01, digest_size: 100).update("abc").final
+```
+
 ### HMAC
 
 ```crystal
