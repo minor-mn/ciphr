@@ -34,13 +34,13 @@ module Ciphr::MLKEM768
       # K-PKE.KeyGen (algorithm 13)
       derived = Digest::SHA3_512.new.update(seed[0, 32]).update(Bytes[3]).final
       rho, sigma = derived[0, 32], derived[32, 32]
-      s = PublicKey::Vector.new { |i| Polynomial.ntt(Polynomial.sample_noise(sigma, i)) }
+      s = PublicKey::Vector.new { |i| Polynomial.ntt!(Polynomial.sample_noise(sigma, i)) }
 
       bytes = Bytes.new(PUBLIC_KEY_SIZE)
       3.times do |row|
         a = PublicKey::Vector.new { |column| Polynomial.sample_ntt(rho, column, row) }
-        e = Polynomial.ntt(Polynomial.sample_noise(sigma, 3 + row))
-        Polynomial.encode(Polynomial.add(Polynomial.dot(a, s), e), 12, bytes[384 * row, 384])
+        e = Polynomial.ntt!(Polynomial.sample_noise(sigma, 3 + row))
+        Polynomial.encode(Polynomial.add!(Polynomial.dot(a, s), e), 12, bytes[384 * row, 384])
       end
       rho.copy_to(bytes + 1152)
 
@@ -86,10 +86,10 @@ module Ciphr::MLKEM768
     # K-PKE.Decrypt (algorithm 15).
     private def decrypt(ciphertext : Bytes) : Bytes
       u = PublicKey::Vector.new do |i|
-        Polynomial.ntt(Polynomial.decompress(Polynomial.decode(ciphertext[320 * i, 320], 10), 10))
+        Polynomial.ntt!(Polynomial.decompress(Polynomial.decode(ciphertext[320 * i, 320], 10), 10))
       end
       v = Polynomial.decompress(Polynomial.decode(ciphertext[960, 128], 4), 4)
-      w = Polynomial.sub(v, Polynomial.inverse_ntt(Polynomial.dot(@s, u)))
+      w = Polynomial.sub!(v, Polynomial.inverse_ntt!(Polynomial.dot(@s, u)))
 
       message = Bytes.new(32)
       Polynomial.encode(Polynomial.compress(w, 1), 1, message)
