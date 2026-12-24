@@ -50,5 +50,13 @@ describe Ciphr::Digest do
       digest.reset
       digest.update("abc").final.should eq(::Digest::{{ name.id }}.digest("abc"))
     end
+
+    it "{{ name.id }} can be duplicated mid-stream" do
+      digest = Ciphr::Digest::{{ name.id }}.new.update("ab")
+      copy = digest.dup
+      copy.update("c")
+      digest.update("other")
+      copy.final.should eq(::Digest::{{ name.id }}.digest("abc"))
+    end
   {% end %}
 end
