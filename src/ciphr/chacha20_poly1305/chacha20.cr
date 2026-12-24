@@ -24,6 +24,15 @@ class Ciphr::ChaCha20Poly1305
     # XORs *src* with the key stream from block *counter* on into *dst*, which
     # may be the same memory.
     def xor(counter : UInt32, src : Bytes, dst : Bytes) : Nil
+      raise IndexError.new if dst.size < src.size
+
+      while src.size >= 1024
+        xor_16blocks(counter, src, dst)
+        counter &+= 16
+        src += 1024
+        dst += 1024
+      end
+
       while src.size >= 64
         words = block_words(counter)
         counter &+= 1
@@ -44,6 +53,97 @@ class Ciphr::ChaCha20Poly1305
     @[AlwaysInline]
     private def decode(bytes : Bytes, offset : Int32) : UInt32
       IO::ByteFormat::LittleEndian.decode(UInt32, bytes[offset, 4])
+    end
+
+    # Computes 16 consecutive ChaCha20 blocks in Structure-of-Arrays layout
+    # (word i of block k at x[i * 16 + k]) and XORs src into dst.
+    # Processing 16 lanes lets LLVM's loop vectorizer emit 4-wide 128-bit SIMD
+    # instructions (NEON / SSE2) across all 10 double-rounds.
+    @[NoInline]
+    private def xor_16blocks(counter : UInt32, src : Bytes, dst : Bytes) : Nil
+      x = uninitialized StaticArray(UInt32, 256)
+      xp = x.to_unsafe
+
+      k0, k1, k2, k3 = @key[0], @key[1], @key[2], @key[3]
+      k4, k5, k6, k7 = @key[4], @key[5], @key[6], @key[7]
+      n0, n1, n2 = @nonce[0], @nonce[1], @nonce[2]
+
+      16.times do |k|
+        xp[0 * 16 + k] = 0x61707865_u32
+        xp[1 * 16 + k] = 0x3320646e_u32
+        xp[2 * 16 + k] = 0x79622d32_u32
+        xp[3 * 16 + k] = 0x6b206574_u32
+        xp[4 * 16 + k] = k0
+        xp[5 * 16 + k] = k1
+        xp[6 * 16 + k] = k2
+        xp[7 * 16 + k] = k3
+        xp[8 * 16 + k] = k4
+        xp[9 * 16 + k] = k5
+        xp[10 * 16 + k] = k6
+        xp[11 * 16 + k] = k7
+        xp[12 * 16 + k] = counter &+ k.to_u32!
+        xp[13 * 16 + k] = n0
+        xp[14 * 16 + k] = n1
+        xp[15 * 16 + k] = n2
+      end
+
+      10.times do
+        {% for q in [
+                      [0, 4, 8, 12], [1, 5, 9, 13], [2, 6, 10, 14], [3, 7, 11, 15],
+                      [0, 5, 10, 15], [1, 6, 11, 12], [2, 7, 8, 13], [3, 4, 9, 14],
+                    ] %}
+          {% a, b, c, d = q[0] * 16, q[1] * 16, q[2] * 16, q[3] * 16 %}
+          16.times do |k|
+            xa = xp[{{ a }} + k]
+            xb = xp[{{ b }} + k]
+            xc = xp[{{ c }} + k]
+            xd = xp[{{ d }} + k]
+
+            xa &+= xb
+            xd = (xd ^ xa).rotate_left(16)
+            xc &+= xd
+            xb = (xb ^ xc).rotate_left(12)
+            xa &+= xb
+            xd = (xd ^ xa).rotate_left(8)
+            xc &+= xd
+            xb = (xb ^ xc).rotate_left(7)
+
+            xp[{{ a }} + k] = xa
+            xp[{{ b }} + k] = xb
+            xp[{{ c }} + k] = xc
+            xp[{{ d }} + k] = xd
+          end
+        {% end %}
+      end
+
+      16.times do |k|
+        xp[0 * 16 + k] &+= 0x61707865_u32
+        xp[1 * 16 + k] &+= 0x3320646e_u32
+        xp[2 * 16 + k] &+= 0x79622d32_u32
+        xp[3 * 16 + k] &+= 0x6b206574_u32
+        xp[4 * 16 + k] &+= k0
+        xp[5 * 16 + k] &+= k1
+        xp[6 * 16 + k] &+= k2
+        xp[7 * 16 + k] &+= k3
+        xp[8 * 16 + k] &+= k4
+        xp[9 * 16 + k] &+= k5
+        xp[10 * 16 + k] &+= k6
+        xp[11 * 16 + k] &+= k7
+        xp[12 * 16 + k] &+= counter &+ k.to_u32!
+        xp[13 * 16 + k] &+= n0
+        xp[14 * 16 + k] &+= n1
+        xp[15 * 16 + k] &+= n2
+      end
+
+      src_ptr = src.to_unsafe
+      dst_ptr = dst.to_unsafe
+      16.times do |lane|
+        base = lane * 64
+        {% for i in 0..15 %}
+          w = xp[{{ i * 16 }} + lane] ^ IO::ByteFormat::LittleEndian.decode(UInt32, Slice.new(src_ptr + base + {{ 4 * i }}, 4))
+          IO::ByteFormat::LittleEndian.encode(w, Slice.new(dst_ptr + base + {{ 4 * i }}, 4))
+        {% end %}
+      end
     end
 
     private def block_words(counter : UInt32) : StaticArray(UInt32, 16)
