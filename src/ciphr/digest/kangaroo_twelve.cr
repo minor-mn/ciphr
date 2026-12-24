@@ -16,10 +16,10 @@ module Ciphr::Digest
     @customization : Bytes
 
     # The final node, which starts with the first chunk.
-    @node : TurboSponge
+    @node : KeccakSponge
 
     # The leaf for the current chunk, once past the first chunk.
-    @leaf : TurboSponge
+    @leaf : KeccakSponge
 
     # Number of leaves started, i.e. the index of the current chunk.
     @leaves = 0_u64
@@ -31,8 +31,8 @@ module Ciphr::Digest
       raise ArgumentError.new("digest_size must be positive") unless @digest_size > 0
 
       @customization = customization.to_slice.dup
-      @node = TurboSponge.new(@rate)
-      @leaf = TurboSponge.new(@rate)
+      @node = KeccakSponge.new(@rate)
+      @leaf = KeccakSponge.new(@rate)
     end
 
     def update_impl(data : Bytes) : Nil
@@ -67,7 +67,7 @@ module Ciphr::Digest
     end
 
     def reset_impl : Nil
-      @node = TurboSponge.new(@rate)
+      @node = KeccakSponge.new(@rate)
       @leaves = 0_u64
       @filled = 0
     end
@@ -78,7 +78,7 @@ module Ciphr::Digest
       else
         finish_leaf
       end
-      @leaf = TurboSponge.new(@rate)
+      @leaf = KeccakSponge.new(@rate)
       @leaves += 1
       @filled = 0
     end

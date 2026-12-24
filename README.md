@@ -48,6 +48,16 @@ Ciphr::Digest::KT128.new(customization: "my app", digest_size: 100).update("abc"
 Ciphr::Digest::TurboSHAKE128.new(domain: 0x01, digest_size: 100).update("abc").final
 ```
 
+### SHA-3 and SHAKE
+
+`Ciphr::Digest::SHA3_256`, `SHA3_512`, `SHAKE128` and `SHAKE256` (FIPS 202)
+implement the same interface.
+
+```crystal
+Ciphr::Digest::SHA3_256.hexdigest("abc")
+Ciphr::Digest::SHAKE128.new(digest_size: 100).update("abc").final
+```
+
 ### HMAC
 
 ```crystal
@@ -107,6 +117,32 @@ Base64url decoding. The modulus must have 2048 to 16384 bits.
 ```crystal
 key = Ciphr::RSA::PublicKey.new(n, e) # raises Ciphr::RSA::InvalidPublicKey
 Ciphr::RSA::PublicKey.new?(n, e)      # => PublicKey or nil
+
+key.verify(message, signature) # => true or false
+```
+
+### Ed25519 private keys
+
+`Ciphr::Ed25519::PrivateKey` signs with Ed25519 (RFC 8032). The key is 32 random
+bytes, the seed of the RFC.
+
+```crystal
+key = Ciphr::Ed25519::PrivateKey.generate
+key = Ciphr::Ed25519::PrivateKey.new(bytes)
+
+key.sign(message) # => 64 bytes
+key.public_key    # => Ciphr::Ed25519::PublicKey
+key.to_slice      # => 32 bytes, secret
+```
+
+### Ed25519 public keys
+
+`Ciphr::Ed25519::PublicKey` verifies Ed25519 signatures (RFC 8032). The key is 32
+bytes, the signature 64 bytes.
+
+```crystal
+key = Ciphr::Ed25519::PublicKey.new(bytes) # raises Ciphr::Ed25519::InvalidPublicKey
+Ciphr::Ed25519::PublicKey.new?(bytes)      # => PublicKey or nil
 
 key.verify(message, signature) # => true or false
 ```
@@ -211,6 +247,34 @@ session_key = Ciphr::Digest::KT256.new(customization: "my app v1", digest_size: 
 
 X25519 alone does not authenticate the peer: the public keys must be verified by
 other means.
+
+### ML-KEM-768 key encapsulation
+
+`Ciphr::MLKEM768` (FIPS 203) agrees on a shared secret that is expected to withstand
+quantum computers. One side sends its public key, the other one answers with a
+ciphertext.
+
+```crystal
+key = Ciphr::MLKEM768::PrivateKey.generate
+key.public_key.to_slice # => Bytes (1184 bytes), send this to the peer
+
+# The peer; raises Ciphr::MLKEM768::InvalidPublicKey for malformed keys
+ciphertext, secret = Ciphr::MLKEM768::PublicKey.new(bytes).encapsulate
+
+key.decapsulate(ciphertext) # => Bytes (32 bytes), the same secret
+
+key.to_slice                                # => Bytes (64 bytes), the seed to store
+Ciphr::MLKEM768::PrivateKey.new(stored_key) # loads it again
+```
+
+A modified ciphertext gives a different secret, not an error. Combine the secret
+with one from X25519 by hashing both, to stay safe if either is broken.
+
+### ChaCha20-Poly1305 for SSH
+
+`Ciphr::OpenSSHChaCha20Poly1305` is the cipher `chacha20-poly1305@openssh.com`, with a
+64-byte key. It is only for SSH packets and differs from RFC 8439; for anything else
+use `Ciphr::ChaCha20Poly1305`.
 
 ### Twofish
 

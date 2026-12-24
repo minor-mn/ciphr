@@ -1,6 +1,7 @@
 class Ciphr::ChaCha20Poly1305
-  # The Poly1305 one-time authenticator (RFC 8439, section 2.5), for messages
-  # made of zero-padded 16-byte blocks as in the AEAD construction.
+  # The Poly1305 one-time authenticator (RFC 8439, section 2.5). `update` is for
+  # messages made of zero-padded 16-byte blocks as in the AEAD construction,
+  # `update_last` for the end of any other message.
   #
   # Works modulo 2^130 - 5 on limbs of 44, 44 and 42 bits. Runs on secret data:
   # there must be no branch, table index or overflow-checked operation that
@@ -46,11 +47,24 @@ class Ciphr::ChaCha20Poly1305
       end
     end
 
-    # Processes one block given as two little-endian words.
-    def process(t0 : UInt64, t1 : UInt64) : Nil
+    # Processes the end of a message, without padding it.
+    def update_last(data : Bytes) : Nil
+      rest = data.size & 15
+      update(data[0, data.size - rest])
+      return if rest == 0
+
+      block = StaticArray(UInt8, 16).new(0_u8)
+      data[data.size - rest, rest].copy_to(block.to_slice)
+      block[rest] = 1_u8
+      process(decode(block.to_slice, 0), decode(block.to_slice, 8), 0_u64)
+    end
+
+    # Processes one block given as two little-endian words. *high* is the bit
+    # above them, which a shorter last block contains itself.
+    def process(t0 : UInt64, t1 : UInt64, high : UInt64 = 1_u64 << 40) : Nil
       h0 = @h0 &+ (t0 & MASK44)
       h1 = @h1 &+ ((t0 >> 44 | t1 << 20) & MASK44)
-      h2 = @h2 &+ (t1 >> 24 | 1_u64 << 40)
+      h2 = @h2 &+ (t1 >> 24 | high)
 
       # 2^132 = 20 (mod p)
       u1 = @r1 &* 20

@@ -1,12 +1,14 @@
 module Ciphr::X25519
   # Arithmetic modulo 2^255 - 19 on five 51-bit limbs, least significant first.
+  # Also used by `Ed25519`.
   #
   # Runs on secret data: there must be no branch, table index or
   # overflow-checked operation that depends on a value.
   #
-  # Limbs may exceed 51 bits between operations. `mul` accepts limbs up to 2^53
-  # and returns limbs below 2^52, `sub` needs a subtrahend from `mul` or
-  # `decode`, and the result of one `add` or `sub` may be passed to `mul`.
+  # Limbs may exceed 51 bits between operations. `mul` accepts limbs up to 2^54
+  # and returns limbs below 2^52, and `sub` needs a subtrahend from `mul` or
+  # `decode`. So the result of one `add` or `sub`, or the sum of two such
+  # results, may be passed to `mul`.
   #
   # :nodoc:
   module Field
@@ -114,6 +116,18 @@ module Ciphr::X25519
 
     # Returns *a* ^ -1, computed as *a* ^ (p - 2), so 0 for 0.
     def self.invert(a : Element) : Element
+      e250, a11 = power_chain(a)
+      mul(square(e250, 5), a11)
+    end
+
+    # Returns *a* ^ ((p - 5) / 8) = *a* ^ (2^252 - 3), to compute square roots.
+    def self.root_power(a : Element) : Element
+      e250, _ = power_chain(a)
+      mul(square(e250, 2), a)
+    end
+
+    # Returns *a* ^ (2^250 - 1) and *a* ^ 11.
+    private def self.power_chain(a : Element) : {Element, Element}
       a2 = square(a)
       a9 = mul(square(a2, 2), a)
       a11 = mul(a9, a2)
@@ -126,9 +140,7 @@ module Ciphr::X25519
       e50 = mul(square(e40, 10), e10)
       e100 = mul(square(e50, 50), e50)
       e200 = mul(square(e100, 100), e100)
-      e250 = mul(square(e200, 50), e50)
-
-      mul(square(e250, 5), a11)
+      {mul(square(e200, 50), e50), a11}
     end
 
     # Returns {b, a} if *swap* is 1, {a, b} if it is 0.
