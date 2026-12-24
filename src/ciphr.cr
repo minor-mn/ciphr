@@ -1,9 +1,11 @@
 require "./ciphr/digest/*"
+require "./ciphr/aes256_gcm"
 require "./ciphr/algorithm"
 require "./ciphr/hmac"
 require "./ciphr/p256/*"
 require "./ciphr/chacha20_poly1305"
 require "./ciphr/twofish_turbo_shake"
+require "./ciphr/rsa/*"
 require "./ciphr/x25519/*"
 
 module Ciphr

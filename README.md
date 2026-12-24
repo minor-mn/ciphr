@@ -84,6 +84,19 @@ signature is the 64-byte concatenation `r || s`.
 key.verify(message, signature) # => true or false
 ```
 
+### RSA public keys
+
+`Ciphr::RSA::PublicKey` verifies RS256 signatures (RSA PKCS#1 v1.5 with SHA-256).
+It takes the big-endian modulus and exponent, like the `n` and `e` of a JWK after
+Base64url decoding. The modulus must have 2048 to 16384 bits.
+
+```crystal
+key = Ciphr::RSA::PublicKey.new(n, e) # raises Ciphr::RSA::InvalidPublicKey
+Ciphr::RSA::PublicKey.new?(n, e)      # => PublicKey or nil
+
+key.verify(message, signature) # => true or false
+```
+
 ### ChaCha20-Poly1305
 
 `Ciphr::ChaCha20Poly1305` is the standard AEAD of RFC 8439. The key is 32 random
@@ -99,6 +112,28 @@ box.decrypt(nonce, ciphertext, tag, aad) # raises Ciphr::AuthenticationError if 
 
 Never use a nonce twice with the same key. The nonce is short, so prefer a
 counter over random nonces unless the key encrypts few messages.
+
+For large data, `encrypt_stream` and `decrypt_stream` work from one `IO` to
+another, see [Streams](#streams). The stream nonce is 24 bytes and may be random.
+The stream format is not part of RFC 8439. It is specified in
+[chacha20_poly1305.cr](src/ciphr/chacha20_poly1305.cr) and needs only HKDF-SHA256
+and ChaCha20-Poly1305, so it can be read with Apple's CryptoKit, for example.
+
+### AES-256-GCM
+
+`Ciphr::AES256GCM` has the same interface and sizes: a 32-byte key, a 12-byte nonce
+and a 16-byte tag. Never use a nonce twice with the same key.
+
+It needs a CPU with AES instructions, which nearly all x86-64 and most ARM64 CPUs
+have. `new` raises `NotImplementedError` on others.
+
+```crystal
+Ciphr::AES256GCM.supported? # => true
+
+box = Ciphr::AES256GCM.new(key)
+ciphertext, tag = box.encrypt(nonce, plaintext, aad)
+box.decrypt(nonce, ciphertext, tag, aad) # raises Ciphr::AuthenticationError if invalid
+```
 
 ### Twofish with TurboSHAKE
 
@@ -118,18 +153,23 @@ ciphertext, tag = box.encrypt(nonce, plaintext, aad)
 box.decrypt(nonce, ciphertext, tag, aad) # raises Ciphr::AuthenticationError if invalid
 ```
 
-For large data, the stream methods encrypt from one `IO` to another in 64 KiB
-chunks (see `chunk_size`), each with its own tag. The nonce is not written to
-the output.
+### Streams
+
+`Ciphr::ChaCha20Poly1305` and `Ciphr::TwofishTurboSHAKE` can encrypt from one `IO`
+to another in chunks, each with its own tag, using constant memory.
 
 ```crystal
+nonce = Random::Secure.random_bytes(24)
 box.encrypt_stream(nonce, input, output, aad)
 box.decrypt_stream(nonce, input, output, aad)
+
+# The chunk size is 64 KiB by default. It must be the same on both sides.
+box.encrypt_stream(nonce, input, output, aad, chunk_size: 16 * 1024)
 ```
 
-`decrypt_stream` writes each chunk once it is authenticated. If it raises
-`Ciphr::AuthenticationError`, the stream was modified or truncated: discard what
-has been written.
+The nonce is not written to the output. `decrypt_stream` writes each chunk once it
+is authenticated. If it raises `Ciphr::AuthenticationError`, the stream was
+modified or truncated: discard what has been written.
 
 ### X25519 key agreement
 
