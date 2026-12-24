@@ -84,7 +84,23 @@ signature is the 64-byte concatenation `r || s`.
 key.verify(message, signature) # => true or false
 ```
 
-### Authenticated encryption
+### ChaCha20-Poly1305
+
+`Ciphr::ChaCha20Poly1305` is the standard AEAD of RFC 8439. The key is 32 random
+bytes, the nonce 12 bytes and the tag 16 bytes.
+
+```crystal
+box = Ciphr::ChaCha20Poly1305.new(key)
+
+# aad (optional) is authenticated but not encrypted
+ciphertext, tag = box.encrypt(nonce, plaintext, aad)
+box.decrypt(nonce, ciphertext, tag, aad) # raises Ciphr::AuthenticationError if invalid
+```
+
+Never use a nonce twice with the same key. The nonce is short, so prefer a
+counter over random nonces unless the key encrypts few messages.
+
+### Twofish with TurboSHAKE
 
 `Ciphr::TwofishTurboSHAKE` encrypts with Twofish-256-CTR and authenticates with
 TurboSHAKE256. The key is 32 random bytes, the nonce 24 bytes and the tag 32
@@ -114,6 +130,33 @@ box.decrypt_stream(nonce, input, output, aad)
 `decrypt_stream` writes each chunk once it is authenticated. If it raises
 `Ciphr::AuthenticationError`, the stream was modified or truncated: discard what
 has been written.
+
+### X25519 key agreement
+
+`Ciphr::X25519::PrivateKey` implements X25519 (RFC 7748). Both sides compute the
+same shared secret from their own private key and the peer's public key.
+
+```crystal
+key = Ciphr::X25519::PrivateKey.generate
+key.public_key # => Bytes (32 bytes), send this to the peer
+
+# raises Ciphr::X25519::InvalidPublicKey for malformed and low-order public keys
+secret = key.shared_secret(peer_public_key) # => Bytes (32 bytes)
+
+key.to_slice                              # => Bytes (32 bytes), to store the key
+Ciphr::X25519::PrivateKey.new(stored_key) # loads it again
+```
+
+Do not use the shared secret as a key directly. Hash it together with both
+public keys, in an order both sides agree on:
+
+```crystal
+session_key = Ciphr::Digest::KT256.new(customization: "my app v1", digest_size: 32)
+  .update(secret).update(client_public_key).update(server_public_key).final
+```
+
+X25519 alone does not authenticate the peer: the public keys must be verified by
+other means.
 
 ### Twofish
 

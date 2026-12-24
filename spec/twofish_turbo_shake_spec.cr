@@ -104,6 +104,11 @@ describe Ciphr::TwofishTurboSHAKE do
     end
   end
 
+  it "does not show the key in inspect" do
+    BOX.inspect.should eq(BOX.to_s)
+    BOX.pretty_inspect.should eq(BOX.to_s)
+  end
+
   it "rejects keys and nonces of the wrong size" do
     [0, 31, 33].each do |size|
       expect_raises(ArgumentError, "key") { Ciphr::TwofishTurboSHAKE.new(Bytes.new(size)) }
