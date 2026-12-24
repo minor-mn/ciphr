@@ -84,6 +84,50 @@ signature is the 64-byte concatenation `r || s`.
 key.verify(message, signature) # => true or false
 ```
 
+### Authenticated encryption
+
+`Ciphr::TwofishTurboSHAKE` encrypts with Twofish-256-CTR and authenticates with
+TurboSHAKE256. The key is 32 random bytes, the nonce 24 bytes and the tag 32
+bytes. Never use a nonce twice with the same key; random nonces are fine.
+
+This is a custom construction, not a standard. It is specified in
+[twofish_turbo_shake.cr](src/ciphr/twofish_turbo_shake.cr).
+
+```crystal
+box = Ciphr::TwofishTurboSHAKE.new(key)
+nonce = Random::Secure.random_bytes(24)
+
+# aad (optional) is authenticated but not encrypted
+ciphertext, tag = box.encrypt(nonce, plaintext, aad)
+box.decrypt(nonce, ciphertext, tag, aad) # raises Ciphr::AuthenticationError if invalid
+```
+
+For large data, the stream methods encrypt from one `IO` to another in 64 KiB
+chunks (see `chunk_size`), each with its own tag. The nonce is not written to
+the output.
+
+```crystal
+box.encrypt_stream(nonce, input, output, aad)
+box.decrypt_stream(nonce, input, output, aad)
+```
+
+`decrypt_stream` writes each chunk once it is authenticated. If it raises
+`Ciphr::AuthenticationError`, the stream was modified or truncated: discard what
+has been written.
+
+### Twofish
+
+`Ciphr::Twofish` is the bare block cipher, for study and experiments. It has no
+mode of operation or authentication: to encrypt data, use
+`Ciphr::TwofishTurboSHAKE`.
+
+```crystal
+cipher = Ciphr::Twofish.new(key) # 16, 24 or 32 bytes
+block = Bytes.new(16)
+cipher.encrypt_block(plaintext, block) # plaintext is 16 bytes
+cipher.decrypt_block(block, block)     # in place
+```
+
 ## Development
 
 ```sh

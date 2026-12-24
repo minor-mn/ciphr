@@ -2,6 +2,7 @@ require "./ciphr/digest/*"
 require "./ciphr/algorithm"
 require "./ciphr/hmac"
 require "./ciphr/p256/*"
+require "./ciphr/twofish_turbo_shake"
 
 module Ciphr
   # Read from shard.yml at compile time.
