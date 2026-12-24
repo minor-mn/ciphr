@@ -76,7 +76,7 @@ describe Ciphr::ChaCha20Poly1305 do
   end
 
   it "round-trips around block boundaries" do
-    [0, 1, 15, 16, 17, 63, 64, 65, 1000].each do |size|
+    [0, 1, 15, 16, 17, 63, 64, 65, 1000, 1023, 1024, 1025, 2100].each do |size|
       data = Bytes.new(size) { |i| (i % 251).to_u8 }
       ciphertext, tag = BOX.encrypt(NONCE, data, AAD)
       BOX.decrypt(NONCE, ciphertext, tag, AAD).should eq(data)

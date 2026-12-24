@@ -123,7 +123,9 @@ module Ciphr
     # Encrypts into *ciphertext* and *tag*.
     protected def seal(nonce : Bytes, plaintext : Bytes, aad : Bytes, ciphertext : Bytes, tag : Bytes) : Nil
       encryption_key, mac_key = derive_keys(nonce)
-      Twofish.new(encryption_key).ctr(plaintext, ciphertext)
+      cipher = uninitialized TwofishCipher
+      cipher.setup(encryption_key)
+      cipher.ctr(plaintext, ciphertext)
       authenticate(mac_key, nonce, aad, ciphertext, tag)
     end
 
@@ -136,7 +138,9 @@ module Ciphr
       unless tag.size == TAG_SIZE && Crypto::Subtle.constant_time_compare(expected, tag)
         raise AuthenticationError.new("authentication failed")
       end
-      Twofish.new(encryption_key).ctr(ciphertext, plaintext)
+      cipher = uninitialized TwofishCipher
+      cipher.setup(encryption_key)
+      cipher.ctr(ciphertext, plaintext)
     end
 
     private def derive_keys(nonce : Bytes) : {Bytes, Bytes}

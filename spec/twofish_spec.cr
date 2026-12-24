@@ -45,6 +45,25 @@ describe Ciphr::Twofish do
     end
   end
 
+  it "produces the CTR key stream block by block for any length" do
+    key = Bytes.new(32) { |i| (i * 37).to_u8! }
+    block_cipher = Ciphr::Twofish.new(key)
+    expected = Bytes.new(16 * 300)
+    300.times do |n|
+      counter = Bytes.new(16)
+      IO::ByteFormat::BigEndian.encode(n, counter[12, 4])
+      block_cipher.encrypt_block(counter, expected[16 * n, 16])
+    end
+
+    cipher = uninitialized Ciphr::TwofishCipher
+    cipher.setup(key)
+    ((0..200).to_a + [4799, 4800]).each do |size|
+      data = Bytes.new(size)
+      cipher.ctr(data, data)
+      data.should eq(expected[0, size])
+    end
+  end
+
   it "rejects invalid block sizes" do
     cipher = Ciphr::Twofish.new(Bytes.new(16))
     [{15, 16}, {17, 16}, {16, 15}, {16, 17}].each do |(src, dst)|
