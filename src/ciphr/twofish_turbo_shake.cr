@@ -1,5 +1,6 @@
 require "crypto/subtle"
 require "./authentication_error"
+require "./chunks"
 require "./digest/turbo_shake"
 require "./twofish"
 
@@ -89,7 +90,7 @@ module Ciphr
       ciphertext = Bytes.new(chunk_size)
       tag = Bytes.new(TAG_SIZE)
 
-      each_chunk(input, chunk_size) do |chunk, chunk_nonce|
+      Chunks.each(input, chunk_size, NONCE_SIZE) do |chunk, chunk_nonce|
         box.seal(chunk_nonce, chunk, Bytes.empty, ciphertext[0, chunk.size], tag)
         output.write(ciphertext[0, chunk.size])
         output.write(tag)
@@ -106,7 +107,7 @@ module Ciphr
       box = stream_box(nonce, aad.to_slice, chunk_size)
       plaintext = Bytes.new(chunk_size)
 
-      each_chunk(input, chunk_size + TAG_SIZE) do |chunk, chunk_nonce|
+      Chunks.each(input, chunk_size + TAG_SIZE, NONCE_SIZE) do |chunk, chunk_nonce|
         size = chunk.size - TAG_SIZE
         raise AuthenticationError.new("stream is truncated") if size < 0
 
@@ -152,8 +153,8 @@ module Ciphr
     private def authenticate(mac_key : Bytes, nonce : Bytes, aad : Bytes, ciphertext : Bytes, tag : Bytes) : Nil
       Digest::TurboSHAKE256.new(domain: MAC_DOMAIN, digest_size: TAG_SIZE)
         .update(mac_key).update(nonce)
-        .update(be64(aad.size)).update(aad)
-        .update(be64(ciphertext.size)).update(ciphertext)
+        .update(Chunks.be64(aad.size)).update(aad)
+        .update(Chunks.be64(ciphertext.size)).update(ciphertext)
         .final(tag)
     end
 
@@ -167,55 +168,13 @@ module Ciphr
       TwofishTurboSHAKE.new(
         Digest::TurboSHAKE256.new(domain: STREAM_DOMAIN, digest_size: KEY_SIZE)
           .update(@key).update(nonce)
-          .update(be64(aad.size)).update(aad)
-          .update(be64(chunk_size))
+          .update(Chunks.be64(aad.size)).update(aad)
+          .update(Chunks.be64(chunk_size))
           .final)
-    end
-
-    # Yields each *size*-byte chunk of *input* with its nonce. The last chunk
-    # may be shorter; an empty input is a single empty chunk.
-    private def each_chunk(input : IO, size : Int32, & : Bytes, Bytes ->) : Nil
-      current = Bytes.new(size)
-      following = Bytes.new(size)
-      nonce = Bytes.new(NONCE_SIZE)
-      index = 0_u64
-
-      count = read_chunk(input, current)
-      loop do
-        # Read ahead to tell whether this is the last chunk.
-        following_count = count == size ? read_chunk(input, following) : 0
-        last = following_count == 0
-
-        IO::ByteFormat::BigEndian.encode(index, nonce[15, 8])
-        nonce[23] = last ? 1_u8 : 0_u8
-        yield current[0, count], nonce
-        break if last
-
-        current, following = following, current
-        count = following_count
-        index += 1
-      end
-    end
-
-    # Fills *buffer* as far as possible and returns the number of bytes read.
-    private def read_chunk(input : IO, buffer : Bytes) : Int32
-      count = 0
-      while count < buffer.size
-        read = input.read(buffer + count)
-        break if read == 0
-        count += read
-      end
-      count
     end
 
     private def check_nonce(nonce : Bytes) : Nil
       raise ArgumentError.new("nonce must be #{NONCE_SIZE} bytes") unless nonce.size == NONCE_SIZE
-    end
-
-    private def be64(value : Int32) : Bytes
-      bytes = Bytes.new(8)
-      IO::ByteFormat::BigEndian.encode(value.to_u64, bytes)
-      bytes
     end
   end
 end

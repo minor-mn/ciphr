@@ -75,6 +75,29 @@ describe Ciphr::ChaCha20Poly1305 do
     poly1305(r, data).should eq(hex("13" + "00" * 15))
   end
 
+  # Other specs only cover the implementation that this CPU selects.
+  it "computes 16 blocks at once like single blocks, with and without AVX2" do
+    random = Random.new(1)
+    # The last counter wraps around within the 16 blocks.
+    [0_u32, 1_u32, random.rand(UInt32), UInt32::MAX - 7].each do |counter|
+      cipher = Ciphr::ChaCha20Poly1305::ChaCha20.new(random.random_bytes(32), random.random_bytes(12))
+      src = random.random_bytes(1024)
+      expected = Bytes.new(1024)
+      16.times { |i| cipher.block(counter &+ i, expected[64 * i, 64]) }
+      expected.map_with_index! { |byte, i| byte ^ src[i] }
+
+      dst = Bytes.new(1024)
+      cipher.xor_16blocks(counter, src, dst)
+      dst.should eq(expected)
+
+      if Ciphr::CPU::AVX2
+        dst = Bytes.new(1024)
+        cipher.xor_16blocks_avx2(counter, src, dst)
+        dst.should eq(expected)
+      end
+    end
+  end
+
   it "round-trips around block boundaries" do
     [0, 1, 15, 16, 17, 63, 64, 65, 1000, 1023, 1024, 1025, 2100].each do |size|
       data = Bytes.new(size) { |i| (i % 251).to_u8 }

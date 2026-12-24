@@ -1,7 +1,10 @@
+require "../cpu"
 require "./base"
 
 module Ciphr::Digest
   # SHA-256 (FIPS 180-4).
+  #
+  # Uses the SHA-256 instructions of ARM64 and x86-64 CPUs that have them.
   class SHA256 < Base
     extend ::Digest::ClassMethods
 
@@ -51,6 +54,121 @@ module Ciphr::Digest
     end
 
     private def process_block(block : Bytes) : Nil
+      {% if (flag?(:aarch64) || flag?(:x86_64)) && !flag?(:interpreted) %}
+        return process_block_hardware(block) if hardware?
+      {% end %}
+      process_block_software(block)
+    end
+
+    private def hardware? : Bool
+      CPU::SHA256
+    end
+
+    {% if flag?(:aarch64) %}
+      # v0, v1: state (ABCD, EFGH), v2, v3: its initial value,
+      # v4 to v7: message schedule, v16, v17: temporary
+      private def process_block_hardware(block : Bytes) : Nil
+        {% begin %}
+          {%
+            code = [
+              ".arch_extension sha2",
+              "ldp q0, q1, [$0]",
+              "ldp q4, q5, [$1]",
+              "ldp q6, q7, [$1, #32]",
+              "mov v2.16b, v0.16b",
+              "mov v3.16b, v1.16b",
+            ]
+            (4..7).each { |i| code << "rev32 v#{i}.16b, v#{i}.16b" }
+
+            # Four rounds each
+            (0..15).each do |i|
+              w0 = 4 + i % 4
+              w1 = 4 + (i + 1) % 4
+              w2 = 4 + (i + 2) % 4
+              w3 = 4 + (i + 3) % 4
+              code << "ldr q16, [$2, ##{16 * i}]"
+              code << "add v16.4s, v16.4s, v#{w0}.4s"
+              code << "sha256su0 v#{w0}.4s, v#{w1}.4s" if i < 12
+              code << "mov v17.16b, v0.16b"
+              code << "sha256h q0, q1, v16.4s"
+              code << "sha256h2 q1, q17, v16.4s"
+              code << "sha256su1 v#{w0}.4s, v#{w2}.4s, v#{w3}.4s" if i < 12
+            end
+
+            code << "add v0.4s, v0.4s, v2.4s"
+            code << "add v1.4s, v1.4s, v3.4s"
+            code << "stp q0, q1, [$0]"
+          %}
+          asm({{ code.join("\n") }}
+                  :: "r"(pointerof(@h)), "r"(block.to_unsafe), "r"(pointerof(K))
+                  : "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v16", "v17", "memory"
+                  : "volatile")
+        {% end %}
+      end
+    {% elsif flag?(:x86_64) %}
+      # xmm1, xmm2: state (ABEF, CDGH), xmm9, xmm10: its initial value,
+      # xmm3 to xmm6: message schedule, xmm8: byte order, xmm0, xmm7: temporary
+      private def process_block_hardware(block : Bytes) : Nil
+        {% begin %}
+          {%
+            code = [
+              "movdqu ($0), %xmm1",
+              "movdqu 16($0), %xmm2",
+              "pshufd $$0xb1, %xmm1, %xmm1",
+              "pshufd $$0x1b, %xmm2, %xmm2",
+              "movdqa %xmm1, %xmm7",
+              "palignr $$8, %xmm2, %xmm1",
+              "pblendw $$0xf0, %xmm7, %xmm2",
+              "movdqa %xmm1, %xmm9",
+              "movdqa %xmm2, %xmm10",
+              "movq $3, %xmm8",
+              "movq $4, %xmm7",
+              "punpcklqdq %xmm7, %xmm8",
+            ]
+
+            # Four rounds each
+            (0..15).each do |i|
+              w0 = 3 + i % 4
+              w1 = 3 + (i + 1) % 4
+              w2 = 3 + (i + 2) % 4
+              w3 = 3 + (i + 3) % 4
+              if i < 4
+                code << "movdqu #{16 * i}($1), %xmm#{w0}"
+                code << "pshufb %xmm8, %xmm#{w0}"
+              else
+                code << "sha256msg1 %xmm#{w1}, %xmm#{w0}"
+                code << "movdqa %xmm#{w3}, %xmm7"
+                code << "palignr $$4, %xmm#{w2}, %xmm7"
+                code << "paddd %xmm7, %xmm#{w0}"
+                code << "sha256msg2 %xmm#{w3}, %xmm#{w0}"
+              end
+              code << "movdqu #{16 * i}($2), %xmm0"
+              code << "paddd %xmm#{w0}, %xmm0"
+              code << "sha256rnds2 %xmm0, %xmm1, %xmm2"
+              code << "pshufd $$0x0e, %xmm0, %xmm0"
+              code << "sha256rnds2 %xmm0, %xmm2, %xmm1"
+            end
+
+            code << "paddd %xmm9, %xmm1"
+            code << "paddd %xmm10, %xmm2"
+            code << "pshufd $$0x1b, %xmm1, %xmm7"
+            code << "pshufd $$0xb1, %xmm2, %xmm2"
+            code << "movdqa %xmm7, %xmm1"
+            code << "pblendw $$0xf0, %xmm2, %xmm1"
+            code << "palignr $$8, %xmm7, %xmm2"
+            code << "movdqu %xmm1, ($0)"
+            code << "movdqu %xmm2, 16($0)"
+          %}
+          asm({{ code.join("\n") }}
+                  :: "r"(pointerof(@h)), "r"(block.to_unsafe), "r"(pointerof(K)),
+                     "r"(0x0405060700010203_u64), "r"(0x0c0d0e0f08090a0b_u64)
+                  : "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6", "xmm7", "xmm8", "xmm9", "xmm10", "memory"
+                  : "volatile")
+        {% end %}
+      end
+    {% end %}
+
+    private def process_block_software(block : Bytes) : Nil
       w = uninitialized UInt32[64]
       16.times do |i|
         w[i] = IO::ByteFormat::BigEndian.decode(UInt32, block[i * 4, 4])

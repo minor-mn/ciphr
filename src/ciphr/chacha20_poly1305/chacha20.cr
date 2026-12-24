@@ -1,3 +1,5 @@
+require "../cpu"
+
 class Ciphr::ChaCha20Poly1305
   # The ChaCha20 stream cipher (RFC 8439, section 2.4).
   #
@@ -27,7 +29,11 @@ class Ciphr::ChaCha20Poly1305
       raise IndexError.new if dst.size < src.size
 
       while src.size >= 1024
-        xor_16blocks(counter, src, dst)
+        if CPU::AVX2
+          xor_16blocks_avx2(counter, src, dst)
+        else
+          xor_16blocks(counter, src, dst)
+        end
         counter &+= 16
         src += 1024
         dst += 1024
@@ -55,12 +61,30 @@ class Ciphr::ChaCha20Poly1305
       IO::ByteFormat::LittleEndian.decode(UInt32, bytes[offset, 4])
     end
 
+    # XORs the 1024 bytes of *src* with the key stream from block *counter* on.
+    @[NoInline]
+    def xor_16blocks(counter : UInt32, src : Bytes, dst : Bytes) : Nil
+      xor_16blocks_impl(counter, src, dst)
+    end
+
+    # :ditto:
+    #
+    # The same code, compiled to 8-wide 256-bit SIMD instructions. Must only be
+    # called if `CPU::AVX2`. Older compilers lack the annotation.
+    {% if flag?(:x86_64) && @top_level.has_constant?("TargetFeature") %}
+      @[TargetFeature("+avx2")]
+    {% end %}
+    @[NoInline]
+    def xor_16blocks_avx2(counter : UInt32, src : Bytes, dst : Bytes) : Nil
+      xor_16blocks_impl(counter, src, dst)
+    end
+
     # Computes 16 consecutive ChaCha20 blocks in Structure-of-Arrays layout
     # (word i of block k at x[i * 16 + k]) and XORs src into dst.
     # Processing 16 lanes lets LLVM's loop vectorizer emit 4-wide 128-bit SIMD
-    # instructions (NEON / SSE2) across all 10 double-rounds.
-    @[NoInline]
-    private def xor_16blocks(counter : UInt32, src : Bytes, dst : Bytes) : Nil
+    # instructions (NEON / SSE2), or 8-wide ones with AVX2, across all 10 double-rounds.
+    @[AlwaysInline]
+    private def xor_16blocks_impl(counter : UInt32, src : Bytes, dst : Bytes) : Nil
       x = uninitialized StaticArray(UInt32, 256)
       xp = x.to_unsafe
 
