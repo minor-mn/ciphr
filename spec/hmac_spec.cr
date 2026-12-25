@@ -26,7 +26,7 @@ describe Ciphr::HMAC do
       "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843")
   end
 
-  {% for name in %w(MD5 SHA1 SHA256 SHA512) %}
+  {% for name in %w(MD5 SHA1 SHA256 SHA384 SHA512) %}
     it "{{ name.id }} matches LibCrypto for key sizes below, at and above the block size" do
       [0, 1, 20, 63, 64, 65, 127, 128, 129, 300].each do |key_size|
         [0, 1, 55, 64, 111, 128, 1000].each do |data_size|

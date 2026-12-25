@@ -51,6 +51,41 @@ describe Ciphr::P256::PrivateKey do
     end
   end
 
+  describe "#shared_secret" do
+    it "matches the NIST CAVP vector" do
+      key = Ciphr::P256::PrivateKey.new("7d7dc5f71eb29ddaf80d6214632eeae03d9058af1fb6d22ed80badb62bc1a534".hexbytes)
+      peer = Ciphr::P256::PublicKey.new(
+        "700c48f77f56584c5cc632ca65640db91b6bacce3a4df6b42ce7cc838833d287".hexbytes,
+        "db71e509e3fd9b060ddb20ba5c51dcc5948d46fbf640dfe0441782cab85fa4ac".hexbytes)
+      key.shared_secret(peer).hexstring.should eq("46fc62106420ff012e54a434fbdd2d25ccc5852060561e68040dd7778997bd7b")
+    end
+
+    # Computed with OpenSSL.
+    it "keeps leading zeros" do
+      key = Ciphr::P256::PrivateKey.new("38fd4808980942553e6a4334a6b97654fd42a761b1970b2394419e67d63951c5".hexbytes)
+      peer = Ciphr::P256::PublicKey.new(
+        "247b9a2f07b2152a7f2fab7327c4404d099e44f0c42dea0c19884626fb416fd9".hexbytes,
+        "b3602c534541ee26a686a704a8c2511335b15f0ed5d0460a14b0426f6eb6c405".hexbytes)
+      key.shared_secret(peer).hexstring.should eq("004a289f5911a6d4f0ffea6e9d47be6b3f449025eff771eb93b2eaee730c9448")
+    end
+
+    it "agrees between generated keys" do
+      a = Ciphr::P256::PrivateKey.generate
+      b = Ciphr::P256::PrivateKey.generate
+      a.shared_secret(b.public_key).should eq(b.shared_secret(a.public_key))
+      a.shared_secret(KEY.public_key).should_not eq(b.shared_secret(KEY.public_key))
+    end
+
+    it "works with the smallest and the largest key" do
+      [("00" * 31 + "01"), N_HEX[0..-3] + "50"].each do |bytes|
+        key = Ciphr::P256::PrivateKey.new(bytes.hexbytes)
+        key.shared_secret(KEY.public_key).should eq(KEY.public_key.x)
+        KEY.shared_secret(key.public_key).should eq(KEY.public_key.x)
+        key.shared_secret(key.public_key).should eq(Ciphr::P256::UInt256.encode(Ciphr::P256::G.affine_x))
+      end
+    end
+  end
+
   it "stores and loads keys" do
     key = Ciphr::P256::PrivateKey.generate
     loaded = Ciphr::P256::PrivateKey.new(key.to_slice)

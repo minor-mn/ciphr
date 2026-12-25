@@ -67,8 +67,8 @@ module Ciphr::Digest
 
     def final_impl(dst : Bytes) : Nil
       pad(16, IO::ByteFormat::BigEndian)
-      @h.each_with_index do |word, i|
-        IO::ByteFormat::BigEndian.encode(word, dst[i * 8, 8])
+      (digest_size // 8).times do |i|
+        IO::ByteFormat::BigEndian.encode(@h[i], dst[i * 8, 8])
       end
     end
 

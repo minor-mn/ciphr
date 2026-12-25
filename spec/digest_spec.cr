@@ -4,6 +4,7 @@ require "digest/md5"
 require "digest/sha1"
 require "digest/sha256"
 require "digest/sha512"
+require "openssl/digest"
 
 private def bytes(size)
   Bytes.new(size) { |i| (i * 131 + 7).to_u8! }
@@ -20,6 +21,37 @@ describe Ciphr::Digest do
       "2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f")
     Ciphr::Digest::SHA256.hexdigest("").should eq(
       "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+  end
+
+  it "can duplicate the digest of any algorithm" do
+    Ciphr::Algorithm.each do |algorithm|
+      digest = algorithm.new_digest.update("ab")
+      copy = digest.dup
+      digest.update("other")
+      copy.class.should eq(digest.class)
+      copy.update("c").final.should eq(algorithm.new_digest.update("abc").final)
+      digest.final.should eq(algorithm.new_digest.update("abother").final)
+    end
+  end
+
+  it "SHA384 matches LibCrypto" do
+    0.upto(300) do |size|
+      data = bytes(size)
+      Ciphr::Digest::SHA384.digest(data).should eq(OpenSSL::Digest.new("SHA384").update(data).final)
+    end
+  end
+
+  it "SHA384 can be reused after reset and duplicated mid-stream" do
+    expected = "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed" \
+               "8086072ba1e7cc2358baeca134c825a7"
+    digest = Ciphr::Digest::SHA384.new
+    digest.update("something else").final
+    digest.reset
+    digest.update("ab")
+    copy = digest.dup
+    digest.update("other")
+    copy.update("c").final.hexstring.should eq(expected)
+    digest.reset.update("abc").final.hexstring.should eq(expected)
   end
 
   {% for name in %w(MD5 SHA1 SHA256 SHA512) %}

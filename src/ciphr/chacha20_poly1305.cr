@@ -1,7 +1,7 @@
 require "crypto/subtle"
 require "./authentication_error"
 require "./chunks"
-require "./hmac"
+require "./hkdf"
 require "./chacha20_poly1305/*"
 
 # Authenticated encryption with ChaCha20 and Poly1305 (AEAD_CHACHA20_POLY1305,
@@ -140,15 +140,12 @@ class Ciphr::ChaCha20Poly1305
       raise ArgumentError.new("chunk_size is out of range")
     end
 
-    # HKDF-SHA256 (RFC 5869). One block of output is enough.
     info = IO::Memory.new
     info << STREAM_INFO
     info.write(Chunks.be64(aad.size))
     info.write(aad)
     info.write(Chunks.be64(chunk_size))
-    info.write_byte(1_u8)
-    pseudorandom_key = HMAC.digest(Algorithm::SHA256, nonce, @key)
-    ChaCha20Poly1305.new(HMAC.digest(Algorithm::SHA256, pseudorandom_key, info.to_slice))
+    ChaCha20Poly1305.new(HKDF.derive(Algorithm::SHA256, @key, KEY_SIZE, salt: nonce, info: info.to_slice))
   end
 
   private def cipher(nonce : Bytes) : ChaCha20

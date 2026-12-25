@@ -1,5 +1,5 @@
 name: ciphr
-version: 0.3.1
+version: 0.3.2
 
 description: |
   Cryptography in pure Crystal: hashes, encryption, signatures and key exchange.

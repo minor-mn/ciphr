@@ -23,7 +23,8 @@ module Ciphr::HMAC
   # :ditto:
   #
   # Works with any `::Digest` implementation. *block_size* is the input block
-  # size of *hash* in bytes (64 for MD5, SHA-1 and SHA-256, 128 for SHA-512).
+  # size of *hash* in bytes (64 for MD5, SHA-1 and SHA-256, 128 for SHA-384 and
+  # SHA-512).
   def self.digest(hash : ::Digest, block_size : Int32, key, data) : Bytes
     key = key.to_slice
     data = data.to_slice

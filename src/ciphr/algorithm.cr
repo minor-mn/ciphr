@@ -6,6 +6,7 @@ module Ciphr
     MD5
     SHA1
     SHA256
+    SHA384
     SHA512
 
     # Returns a new digest instance for this algorithm.
@@ -14,6 +15,7 @@ module Ciphr
       in MD5    then Digest::MD5.new
       in SHA1   then Digest::SHA1.new
       in SHA256 then Digest::SHA256.new
+      in SHA384 then Digest::SHA384.new
       in SHA512 then Digest::SHA512.new
       end
     end
