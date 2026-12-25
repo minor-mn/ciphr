@@ -19,6 +19,14 @@ module Ciphr::Digest
       copy
     end
 
+    # Makes `#dup` work if only the abstract type is known.
+    macro inherited
+      # :nodoc:
+      def dup
+        super
+      end
+    end
+
     protected def buffer=(@buffer : Bytes)
     end
 

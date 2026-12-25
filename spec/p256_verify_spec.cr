@@ -44,6 +44,24 @@ describe "Ciphr::P256::PublicKey#verify" do
     ).hexbytes).should be_true
   end
 
+  it "verifies the RFC 6979 A.2.5 signatures with other hashes" do
+    signatures = {
+      Ciphr::Algorithm::SHA256 => RFC_SAMPLE_R + RFC_SAMPLE_S,
+      Ciphr::Algorithm::SHA384 => "0eafea039b20e9b42309fb1d89e213057cbf973dc0cfc8f129edddc800ef7719" \
+                                  "4861f0491e6998b9455193e34e7b0d284ddd7149a74b95b9261f13abde940954",
+      Ciphr::Algorithm::SHA512 => "8496a60b5e9b47c825488827e0495b0e3fa109ec4568fd3f8d1097678eb97f00" \
+                                  "2362ab1adbe2b8adf9cb9edab740ea6049c028114f2460f96554f61fae3302fe",
+    }
+    signatures.each do |algorithm, signature|
+      signatures.each_key do |other|
+        rfc_key.verify("sample", signature.hexbytes, other).should eq(other == algorithm)
+      end
+    end
+    expect_raises(ArgumentError, "unsupported") do
+      rfc_key.verify("sample", signatures.first_value.hexbytes, Ciphr::Algorithm::SHA1)
+    end
+  end
+
   it "verifies signatures made by OpenSSL" do
     OPENSSL_VECTORS.each do |(x, y, message, signature)|
       key(x, y).verify(message.hexbytes, signature.hexbytes).should be_true

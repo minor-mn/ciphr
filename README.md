@@ -20,8 +20,8 @@ require "ciphr"
 
 ### Digests
 
-`Ciphr::Digest::MD5`, `SHA1`, `SHA256` and `SHA512` implement the standard
-library's `Digest` interface.
+`Ciphr::Digest::MD5`, `SHA1`, `SHA256`, `SHA384` and `SHA512` implement the
+standard library's `Digest` interface.
 
 ```crystal
 Ciphr::Digest::SHA256.hexdigest("abc") # => "ba7816bf..."
@@ -71,7 +71,21 @@ Ciphr::HMAC.digest(Ciphr::Digest::SHA512.new, "key", "data")
 Ciphr::HMAC.digest(some_digest, 64, "key", "data")
 ```
 
-`Ciphr::Algorithm` has `MD5`, `SHA1`, `SHA256` and `SHA512`.
+`Ciphr::Algorithm` has `MD5`, `SHA1`, `SHA256`, `SHA384` and `SHA512`.
+
+### HKDF
+
+`Ciphr::HKDF` derives keys from a secret (RFC 5869), like the result of a key
+agreement. It is not suitable for passwords.
+
+```crystal
+Ciphr::HKDF.derive(:sha256, secret, 32, salt: salt, info: "my app v1") # => Bytes (32 bytes)
+
+# Several keys from one secret
+key = Ciphr::HKDF.extract(:sha256, salt, secret)
+Ciphr::HKDF.expand(:sha256, key, "client", 32)
+Ciphr::HKDF.expand(:sha256, key, "server", 32)
+```
 
 ### P-256 public keys
 
@@ -92,6 +106,9 @@ signature is the 64-byte concatenation `r || s`.
 
 ```crystal
 key.verify(message, signature) # => true or false
+
+# With another hash: SHA384 or SHA512
+key.verify(message, signature, :sha384)
 ```
 
 ### P-256 private keys
@@ -108,18 +125,52 @@ key.to_slice                            # => Bytes (32 bytes), to store the key
 Ciphr::P256::PrivateKey.new(stored_key) # raises Ciphr::P256::InvalidPrivateKey
 ```
 
+`#shared_secret` is the key agreement ECDH. Both sides compute the same secret from
+their own private key and the peer's public key.
+
+```crystal
+peer = Ciphr::P256::PublicKey.new(x, y) # raises Ciphr::P256::InvalidPublicKey
+secret = key.shared_secret(peer)        # => Bytes (32 bytes)
+```
+
+Do not use it as a key directly, but derive keys from it, for example with
+[HKDF](#hkdf). As with [X25519](#x25519-key-agreement), the public keys must be
+verified by other means.
+
+### P-384 public keys
+
+`Ciphr::P384::PublicKey` works like the P-256 one, with 48-byte coordinates and
+96-byte signatures. `#verify` checks ES384 signatures (ECDSA with P-384 and
+SHA-384), or others with the hash SHA256 or SHA512.
+
+```crystal
+key = Ciphr::P384::PublicKey.new(x, y) # raises Ciphr::P384::InvalidPublicKey
+Ciphr::P384::PublicKey.new?(x, y)      # => PublicKey or nil
+
+key.verify(message, signature) # => true or false (ES384)
+key.verify(message, signature, :sha256)
+```
+
 ### RSA public keys
 
-`Ciphr::RSA::PublicKey` verifies RS256 signatures (RSA PKCS#1 v1.5 with SHA-256).
-It takes the big-endian modulus and exponent, like the `n` and `e` of a JWK after
+`Ciphr::RSA::PublicKey` verifies RSA signatures with PKCS#1 v1.5 (RS256, RS384,
+RS512) and PSS (PS256, PS384, PS512) padding. It takes the big-endian modulus and exponent, like the `n` and `e` of a JWK after
 Base64url decoding. The modulus must have 2048 to 16384 bits.
 
 ```crystal
 key = Ciphr::RSA::PublicKey.new(n, e) # raises Ciphr::RSA::InvalidPublicKey
 Ciphr::RSA::PublicKey.new?(n, e)      # => PublicKey or nil
 
-key.verify(message, signature) # => true or false
+key.verify(message, signature)     # => true or false (RS256)
+key.verify_pss(message, signature) # => true or false (PS256)
+
+# With another hash: SHA384 or SHA512
+key.verify(message, signature, :sha384)
+key.verify_pss(message, signature, :sha384)
 ```
+
+The salt of a PSS signature must be as long as the hash, like in TLS and JWS. Pass
+`salt_size` for another size.
 
 ### Ed25519 private keys
 
@@ -169,12 +220,13 @@ The stream format is not part of RFC 8439. It is specified in
 [chacha20_poly1305.cr](src/ciphr/chacha20_poly1305.cr) and needs only HKDF-SHA256
 and ChaCha20-Poly1305, so it can be read with Apple's CryptoKit, for example.
 
-### AES-256-GCM
+### AES-GCM
 
-`Ciphr::AES256GCM` has the same interface and sizes: a 32-byte key, a 12-byte nonce
-and a 16-byte tag. Never use a nonce twice with the same key.
+`Ciphr::AES256GCM` and `Ciphr::AES128GCM` have the same interface, with a 32-byte or
+16-byte key, a 12-byte nonce and a 16-byte tag. Never use a nonce twice with the
+same key.
 
-It needs a CPU with AES instructions, which nearly all x86-64 and most ARM64 CPUs
+They need a CPU with AES instructions, which nearly all x86-64 and most ARM64 CPUs
 have. `new` raises `NotImplementedError` on others.
 
 ```crystal

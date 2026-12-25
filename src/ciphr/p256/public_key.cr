@@ -1,5 +1,5 @@
 require "./point"
-require "../digest/sha256"
+require "../algorithm"
 
 module Ciphr::P256
   # Raised when a public key fails validation.
@@ -63,11 +63,15 @@ module Ciphr::P256
       nil
     end
 
-    # Verifies an ES256 signature (ECDSA with P-256 and SHA-256) of *message*.
+    # Verifies an ECDSA signature of *message*: ES256, or with another hash than
+    # SHA-256, as some certificates have. Only SHA-2 is supported.
     #
     # *signature* is the 64-byte concatenation r || s, each a 32-byte
     # big-endian integer. Returns `false` for a malformed signature.
-    def verify(message, signature : Bytes) : Bool
+    def verify(message, signature : Bytes, algorithm : Algorithm = Algorithm::SHA256) : Bool
+      unless algorithm.sha256? || algorithm.sha384? || algorithm.sha512?
+        raise ArgumentError.new("unsupported algorithm #{algorithm}")
+      end
       return false unless signature.size == SIGNATURE_SIZE
 
       r = UInt256.decode(signature[0, 32])
@@ -75,7 +79,8 @@ module Ciphr::P256
       return false unless scalar?(r) && scalar?(s)
 
       n = ORDER
-      e = n.reduce(UInt256.decode(Digest::SHA256.digest(message)))
+      # The leftmost 256 bits of the hash
+      e = n.reduce(UInt256.decode(algorithm.new_digest.update(message).final[0, COORDINATE_SIZE]))
 
       w = n.inverse(n.to_montgomery(s))
       u1 = n.from_montgomery(n.mul(n.to_montgomery(e), w))

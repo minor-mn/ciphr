@@ -1,5 +1,5 @@
-class Ciphr::AES256GCM
-  # The parts of AES-256-GCM that use CPU instructions. Must only be called if
+class Ciphr::AESGCM
+  # The parts of AES-GCM that use CPU instructions. Must only be called if
   # `CPU::AES_GCM`. These instructions take constant time.
   #
   # GHASH is computed as POLYVAL (RFC 8452, appendix A), which avoids shifting
@@ -8,7 +8,7 @@ class Ciphr::AES256GCM
   #
   # :nodoc:
   module Instructions
-    # Bytes encrypted at once by `ctr`.
+    # Bytes encrypted at once by `ctr10` and `ctr14`.
     CTR_SIZE = 128
 
     {% if flag?(:aarch64) && !flag?(:interpreted) %}
@@ -25,57 +25,60 @@ class Ciphr::AES256GCM
         result
       end
 
-      # XORs *count* times 128 bytes of *src* with the key stream into *dst*.
-      #
-      # *counter* is the counter block as four big-endian words, in native byte
-      # order. It is advanced.
-      @[NoInline]
-      def self.ctr(keys : UInt32*, counter : UInt32*, src : UInt8*, dst : UInt8*, count : Int32) : Nil
-        return if count == 0
-        remaining = count.to_u64
+      {% for rounds in [10, 14] %}
+        # XORs *count* times 128 bytes of *src* with the key stream into *dst*,
+        # with {{ rounds }} rounds: 10 for AES-128, 14 for AES-256.
+        #
+        # *counter* is the counter block as four big-endian words, in native byte
+        # order. It is advanced.
+        @[NoInline]
+        def self.ctr{{ rounds }}(keys : UInt32*, counter : UInt32*, src : UInt8*, dst : UInt8*, count : Int32) : Nil
+          return if count == 0
+          remaining = count.to_u64
 
-        # v0 to v7: blocks, v16: round key or input, v17: counter, v18: one
-        {% begin %}
-          {%
-            code = [
-              ".arch_extension aes",
-              "ldr q17, [$4]",
-              "movi v18.16b, #0",
-              "mov w9, #1",
-              "mov v18.s[3], w9",
-              "1:",
-            ]
-            (0..7).each do |i|
-              code << "rev32 v#{i}.16b, v17.16b"
-              code << "add v17.4s, v17.4s, v18.4s"
-            end
-            (0..13).each do |round|
-              code << "ldr q16, [$3, ##{16 * round}]"
+          # v0 to v7: blocks, v16: round key or input, v17: counter, v18: one
+          {% begin %}
+            {%
+              code = [
+                ".arch_extension aes",
+                "ldr q17, [$4]",
+                "movi v18.16b, #0",
+                "mov w9, #1",
+                "mov v18.s[3], w9",
+                "1:",
+              ]
               (0..7).each do |i|
-                code << "aese v#{i}.16b, v16.16b"
-                code << "aesmc v#{i}.16b, v#{i}.16b" if round < 13
+                code << "rev32 v#{i}.16b, v17.16b"
+                code << "add v17.4s, v17.4s, v18.4s"
               end
-            end
-            code << "ldr q19, [$3, #224]"
-            (0..7).each do |i|
-              code << "ldr q16, [$0, ##{16 * i}]"
-              code << "eor v#{i}.16b, v#{i}.16b, v19.16b"
-              code << "eor v#{i}.16b, v#{i}.16b, v16.16b"
-              code << "str q#{i}, [$1, ##{16 * i}]"
-            end
-            code << "add $0, $0, #128"
-            code << "add $1, $1, #128"
-            code << "subs $2, $2, #1"
-            code << "b.ne 1b"
-            code << "str q17, [$4]"
-          %}
-          asm({{ code.join("\n") }}
-                  : "=&r"(src), "=&r"(dst), "=&r"(remaining)
-                  : "r"(keys), "r"(counter), "0"(src), "1"(dst), "2"(remaining)
-                  : "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v16", "v17", "v18", "v19", "x9", "cc", "memory"
-                  : "volatile")
-        {% end %}
-      end
+              (0...rounds).each do |round|
+                code << "ldr q16, [$3, ##{16 * round}]"
+                (0..7).each do |i|
+                  code << "aese v#{i}.16b, v16.16b"
+                  code << "aesmc v#{i}.16b, v#{i}.16b" if round < rounds - 1
+                end
+              end
+              code << "ldr q19, [$3, ##{16 * rounds}]"
+              (0..7).each do |i|
+                code << "ldr q16, [$0, ##{16 * i}]"
+                code << "eor v#{i}.16b, v#{i}.16b, v19.16b"
+                code << "eor v#{i}.16b, v#{i}.16b, v16.16b"
+                code << "str q#{i}, [$1, ##{16 * i}]"
+              end
+              code << "add $0, $0, #128"
+              code << "add $1, $1, #128"
+              code << "subs $2, $2, #1"
+              code << "b.ne 1b"
+              code << "str q17, [$4]"
+            %}
+            asm({{ code.join("\n") }}
+                    : "=&r"(src), "=&r"(dst), "=&r"(remaining)
+                    : "r"(keys), "r"(counter), "0"(src), "1"(dst), "2"(remaining)
+                    : "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v16", "v17", "v18", "v19", "x9", "cc", "memory"
+                    : "volatile")
+          {% end %}
+        end
+      {% end %}
 
       {% for blocks in [1, 8] %}
         # Adds *count* times {{ blocks }} blocks of *data* to the hash *state*.
@@ -153,62 +156,65 @@ class Ciphr::AES256GCM
         result
       end
 
-      # XORs *count* times 128 bytes of *src* with the key stream into *dst*.
-      #
-      # *counter* is the counter block as four big-endian words, in native byte
-      # order. It is advanced.
-      @[NoInline]
-      def self.ctr(keys : UInt32*, counter : UInt32*, src : UInt8*, dst : UInt8*, count : Int32) : Nil
-        return if count == 0
-        remaining = count.to_u64
+      {% for rounds in [10, 14] %}
+        # XORs *count* times 128 bytes of *src* with the key stream into *dst*,
+        # with {{ rounds }} rounds: 10 for AES-128, 14 for AES-256.
+        #
+        # *counter* is the counter block as four big-endian words, in native byte
+        # order. It is advanced.
+        @[NoInline]
+        def self.ctr{{ rounds }}(keys : UInt32*, counter : UInt32*, src : UInt8*, dst : UInt8*, count : Int32) : Nil
+          return if count == 0
+          remaining = count.to_u64
 
-        # xmm0 to xmm7: blocks, xmm8: counter, xmm9: one, xmm10: byte order,
-        # xmm11: round key or input
-        {% begin %}
-          {%
-            code = [
-              "movdqu ($4), %xmm8",
-              "movl $$1, %eax",
-              "movd %eax, %xmm9",
-              "pslldq $$12, %xmm9",
-              "movabsq $$0x0405060700010203, %rax",
-              "movq %rax, %xmm10",
-              "movabsq $$0x0c0d0e0f08090a0b, %rax",
-              "movq %rax, %xmm11",
-              "punpcklqdq %xmm11, %xmm10",
-              "1:",
-              "movdqu ($3), %xmm11",
-            ]
-            (0..7).each do |i|
-              code << "movdqa %xmm8, %xmm#{i}"
-              code << "paddd %xmm9, %xmm8"
-              code << "pshufb %xmm10, %xmm#{i}"
-              code << "pxor %xmm11, %xmm#{i}"
-            end
-            (1..14).each do |round|
-              code << "movdqu #{16 * round}($3), %xmm11"
+          # xmm0 to xmm7: blocks, xmm8: counter, xmm9: one, xmm10: byte order,
+          # xmm11: round key or input
+          {% begin %}
+            {%
+              code = [
+                "movdqu ($4), %xmm8",
+                "movl $$1, %eax",
+                "movd %eax, %xmm9",
+                "pslldq $$12, %xmm9",
+                "movabsq $$0x0405060700010203, %rax",
+                "movq %rax, %xmm10",
+                "movabsq $$0x0c0d0e0f08090a0b, %rax",
+                "movq %rax, %xmm11",
+                "punpcklqdq %xmm11, %xmm10",
+                "1:",
+                "movdqu ($3), %xmm11",
+              ]
               (0..7).each do |i|
-                code << (round < 14 ? "aesenc %xmm11, %xmm#{i}" : "aesenclast %xmm11, %xmm#{i}")
+                code << "movdqa %xmm8, %xmm#{i}"
+                code << "paddd %xmm9, %xmm8"
+                code << "pshufb %xmm10, %xmm#{i}"
+                code << "pxor %xmm11, %xmm#{i}"
               end
-            end
-            (0..7).each do |i|
-              code << "movdqu #{16 * i}($0), %xmm11"
-              code << "pxor %xmm11, %xmm#{i}"
-              code << "movdqu %xmm#{i}, #{16 * i}($1)"
-            end
-            code << "subq $$-128, $0"
-            code << "subq $$-128, $1"
-            code << "decq $2"
-            code << "jnz 1b"
-            code << "movdqu %xmm8, ($4)"
-          %}
-          asm({{ code.join("\n") }}
-                  : "=&r"(src), "=&r"(dst), "=&r"(remaining)
-                  : "r"(keys), "r"(counter), "0"(src), "1"(dst), "2"(remaining)
-                  : "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6", "xmm7", "xmm8", "xmm9", "xmm10", "xmm11", "rax", "cc", "memory"
-                  : "volatile")
-        {% end %}
-      end
+              (1..rounds).each do |round|
+                code << "movdqu #{16 * round}($3), %xmm11"
+                (0..7).each do |i|
+                  code << (round < rounds ? "aesenc %xmm11, %xmm#{i}" : "aesenclast %xmm11, %xmm#{i}")
+                end
+              end
+              (0..7).each do |i|
+                code << "movdqu #{16 * i}($0), %xmm11"
+                code << "pxor %xmm11, %xmm#{i}"
+                code << "movdqu %xmm#{i}, #{16 * i}($1)"
+              end
+              code << "subq $$-128, $0"
+              code << "subq $$-128, $1"
+              code << "decq $2"
+              code << "jnz 1b"
+              code << "movdqu %xmm8, ($4)"
+            %}
+            asm({{ code.join("\n") }}
+                    : "=&r"(src), "=&r"(dst), "=&r"(remaining)
+                    : "r"(keys), "r"(counter), "0"(src), "1"(dst), "2"(remaining)
+                    : "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5", "xmm6", "xmm7", "xmm8", "xmm9", "xmm10", "xmm11", "rax", "cc", "memory"
+                    : "volatile")
+          {% end %}
+        end
+      {% end %}
 
       {% for blocks in [1, 8] %}
         # Adds *count* times {{ blocks }} blocks of *data* to the hash *state*.
@@ -284,7 +290,7 @@ class Ciphr::AES256GCM
       {% end %}
     {% else %}
       # Never called, see `CPU::AES_GCM`.
-      {% for name in %w(sub_word ctr ghash1 ghash8) %}
+      {% for name in %w(sub_word ctr10 ctr14 ghash1 ghash8) %}
         def self.{{ name.id }}(*args) : NoReturn
           raise NotImplementedError.new("AES instructions")
         end

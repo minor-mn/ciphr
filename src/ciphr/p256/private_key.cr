@@ -17,6 +17,8 @@ module Ciphr::P256
   # key = Ciphr::P256::PrivateKey.generate
   # signature = key.sign(message)             # => 64 bytes (ES256)
   # key.public_key.verify(message, signature) # => true
+  #
+  # key.shared_secret(peer_public_key) # => 32 bytes, the same on both sides
   # ```
   class PrivateKey
     # Size in bytes of a private key.
@@ -72,6 +74,18 @@ module Ciphr::P256
         UInt256.encode(s).copy_to(signature + 32)
         return signature
       end
+    end
+
+    # Returns the secret shared with the owner of *peer_public_key* (ECDH): the x
+    # coordinate of the common point, 32 bytes big-endian.
+    #
+    # It is not uniformly random: derive keys from it with a hash instead of
+    # using it as a key.
+    def shared_secret(peer_public_key : PublicKey) : Bytes
+      # Not infinity: the order of the curve is prime and the key is less.
+      point = CompletePoint.from_affine(UInt256.decode(peer_public_key.x), UInt256.decode(peer_public_key.y))
+      x, _ = (point * UInt256.decode(@key)).affine
+      UInt256.encode(x)
     end
 
     # Returns the 32 bytes of the private key, to store it.
