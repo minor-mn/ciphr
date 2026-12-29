@@ -68,7 +68,7 @@ module Ciphr::P256
     #
     # *signature* is the 64-byte concatenation r || s, each a 32-byte
     # big-endian integer. Returns `false` for a malformed signature.
-    def verify(message, signature : Bytes, algorithm : Algorithm = Algorithm::SHA256) : Bool
+    def verify(message : Bytes, signature : Bytes, algorithm : Algorithm = Algorithm::SHA256) : Bool
       unless algorithm.sha256? || algorithm.sha384? || algorithm.sha512?
         raise ArgumentError.new("unsupported algorithm #{algorithm}")
       end
@@ -91,6 +91,11 @@ module Ciphr::P256
       return false if point.infinity?
 
       n.reduce(point.affine_x) == r
+    end
+
+    # :ditto:
+    def verify(message, signature : Bytes, algorithm : Algorithm = Algorithm::SHA256) : Bool
+      verify(message.to_slice, signature, algorithm)
     end
 
     # Returns whether 1 <= *value* < n.

@@ -67,7 +67,7 @@ module Ciphr::RSA
     #
     # *signature* must be as long as the modulus. Returns `false` for a
     # malformed signature.
-    def verify(message, signature : Bytes, algorithm : Algorithm = Algorithm::SHA256) : Bool
+    def verify(message : Bytes, signature : Bytes, algorithm : Algorithm = Algorithm::SHA256) : Bool
       info = digest_info(algorithm)
       return false unless encoded = decrypt(signature)
 
@@ -75,12 +75,17 @@ module Ciphr::RSA
       encoded == encode(info, algorithm.new_digest.update(message).final)
     end
 
+    # :ditto:
+    def verify(message, signature : Bytes, algorithm : Algorithm = Algorithm::SHA256) : Bool
+      verify(message.to_slice, signature, algorithm)
+    end
+
     # Verifies an RSASSA-PSS signature of *message*: PS256, or PS384 and PS512
     # with another *algorithm*. Only SHA-2 is supported, also for the mask (MGF1).
     #
     # The salt must have *salt_size* bytes, by default as many as the hash, like
     # in TLS and JWS. Returns `false` for a malformed signature.
-    def verify_pss(message, signature : Bytes, algorithm : Algorithm = Algorithm::SHA256, salt_size : Int32? = nil) : Bool
+    def verify_pss(message : Bytes, signature : Bytes, algorithm : Algorithm = Algorithm::SHA256, salt_size : Int32? = nil) : Bool
       digest_info(algorithm) # checks it
       digest = algorithm.new_digest
       hash_size = digest.digest_size
@@ -107,6 +112,11 @@ module Ciphr::RSA
 
       message_hash = digest.reset.update(message).final
       digest.reset.update(Bytes.new(8)).update(message_hash).update(block + (zeros + 1)).final == hash
+    end
+
+    # :ditto:
+    def verify_pss(message, signature : Bytes, algorithm : Algorithm = Algorithm::SHA256, salt_size : Int32? = nil) : Bool
+      verify_pss(message.to_slice, signature, algorithm, salt_size)
     end
 
     # Returns a copy of *bytes* without leading zeros.

@@ -44,7 +44,7 @@ module Ciphr::Ed25519
 
     # Returns the 64-byte signature of *message*. It is always the same for the
     # same message.
-    def sign(message) : Bytes
+    def sign(message : Bytes) : Bytes
       nonce = Scalar.reduce(Digest::SHA512.new.update(@prefix).update(message).final)
       r = BaseTable.instance.multiply(nonce).encode
       k = Scalar.reduce(Digest::SHA512.new.update(r).update(@public_key.to_slice).update(message).final)
@@ -53,6 +53,11 @@ module Ciphr::Ed25519
       r.copy_to(signature)
       Scalar.encode(Scalar.multiply_add(k, @scalar, nonce)).copy_to(signature + 32)
       signature
+    end
+
+    # :ditto:
+    def sign(message) : Bytes
+      sign(message.to_slice)
     end
 
     # Returns the 32 secret bytes of the key.

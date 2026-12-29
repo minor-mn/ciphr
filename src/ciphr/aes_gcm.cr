@@ -39,10 +39,8 @@ abstract class Ciphr::AESGCM
   # Encrypts *plaintext* and returns the ciphertext and its 16-byte tag.
   #
   # *aad* is authenticated but not encrypted, and is needed to decrypt.
-  def encrypt(nonce : Bytes, plaintext, aad = Bytes.empty) : {Bytes, Bytes}
+  def encrypt(nonce : Bytes, plaintext : Bytes, aad : Bytes = Bytes.empty) : {Bytes, Bytes}
     counter = counter(nonce)
-    plaintext = plaintext.to_slice
-    aad = aad.to_slice
     ciphertext = Bytes.new(plaintext.size)
 
     state = StaticArray(UInt64, 2).new(0_u64)
@@ -61,12 +59,16 @@ abstract class Ciphr::AESGCM
     {ciphertext, tag(pointerof(state), mask, aad.size, ciphertext.size)}
   end
 
+  # :ditto:
+  def encrypt(nonce : Bytes, plaintext, aad = Bytes.empty) : {Bytes, Bytes}
+    encrypt(nonce, plaintext.to_slice, aad.to_slice)
+  end
+
   # Verifies *tag* and returns the decrypted plaintext.
   #
   # Raises `AuthenticationError` without decrypting if the tag is invalid.
-  def decrypt(nonce : Bytes, ciphertext : Bytes, tag : Bytes, aad = Bytes.empty) : Bytes
+  def decrypt(nonce : Bytes, ciphertext : Bytes, tag : Bytes, aad : Bytes = Bytes.empty) : Bytes
     counter = counter(nonce)
-    aad = aad.to_slice
 
     state = StaticArray(UInt64, 2).new(0_u64)
     hash(pointerof(state), aad)
@@ -80,6 +82,11 @@ abstract class Ciphr::AESGCM
     plaintext = Bytes.new(ciphertext.size)
     xor(pointerof(counter), ciphertext, plaintext)
     plaintext
+  end
+
+  # :ditto:
+  def decrypt(nonce : Bytes, ciphertext : Bytes, tag : Bytes, aad = Bytes.empty) : Bytes
+    decrypt(nonce, ciphertext, tag, aad.to_slice)
   end
 
   # Does not reveal the key.

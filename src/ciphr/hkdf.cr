@@ -28,7 +28,7 @@ module Ciphr::HKDF
 
   # Returns *size* bytes, at most 255 times the size of the hash. Each *info*
   # gives an independent result.
-  def self.expand(algorithm : Algorithm, key, info, size : Int) : Bytes
+  def self.expand(algorithm : Algorithm, key : Bytes, info : Bytes, size : Int) : Bytes
     hash = algorithm.new_digest
     unless 0 <= size <= 255 * hash.digest_size
       raise ArgumentError.new("size must be 0 to #{255 * hash.digest_size}")
@@ -42,7 +42,7 @@ module Ciphr::HKDF
       counter += 1
       input = IO::Memory.new
       input.write(block)
-      input.write(info.to_slice)
+      input.write(info)
       input.write_byte(counter)
       block = HMAC.digest(hash, key, input.to_slice)
       count = Math.min(block.size, rest.size)
@@ -50,5 +50,10 @@ module Ciphr::HKDF
       rest += count
     end
     result
+  end
+
+  # :ditto:
+  def self.expand(algorithm : Algorithm, key, info, size : Int) : Bytes
+    expand(algorithm, key.to_slice, info.to_slice, size)
   end
 end

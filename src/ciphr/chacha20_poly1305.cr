@@ -59,19 +59,28 @@ class Ciphr::ChaCha20Poly1305
   # Encrypts *plaintext* and returns the ciphertext and its 16-byte tag.
   #
   # *aad* is authenticated but not encrypted, and is needed to decrypt.
-  def encrypt(nonce : Bytes, plaintext, aad = Bytes.empty) : {Bytes, Bytes}
-    plaintext = plaintext.to_slice
+  def encrypt(nonce : Bytes, plaintext : Bytes, aad : Bytes = Bytes.empty) : {Bytes, Bytes}
     ciphertext = Bytes.new(plaintext.size)
-    {ciphertext, seal(nonce, plaintext, aad.to_slice, ciphertext)}
+    {ciphertext, seal(nonce, plaintext, aad, ciphertext)}
+  end
+
+  # :ditto:
+  def encrypt(nonce : Bytes, plaintext, aad = Bytes.empty) : {Bytes, Bytes}
+    encrypt(nonce, plaintext.to_slice, aad.to_slice)
   end
 
   # Verifies *tag* and returns the decrypted plaintext.
   #
   # Raises `AuthenticationError` without decrypting if the tag is invalid.
-  def decrypt(nonce : Bytes, ciphertext : Bytes, tag : Bytes, aad = Bytes.empty) : Bytes
+  def decrypt(nonce : Bytes, ciphertext : Bytes, tag : Bytes, aad : Bytes = Bytes.empty) : Bytes
     plaintext = Bytes.new(ciphertext.size)
-    open(nonce, ciphertext, tag, aad.to_slice, plaintext)
+    open(nonce, ciphertext, tag, aad, plaintext)
     plaintext
+  end
+
+  # :ditto:
+  def decrypt(nonce : Bytes, ciphertext : Bytes, tag : Bytes, aad = Bytes.empty) : Bytes
+    decrypt(nonce, ciphertext, tag, aad.to_slice)
   end
 
   # Encrypts everything from *input* to *output* in chunks, using constant
@@ -80,7 +89,11 @@ class Ciphr::ChaCha20Poly1305
   #
   # *chunk_size* is needed to decrypt, like *nonce* and *aad*.
   def encrypt_stream(nonce : Bytes, input : IO, output : IO, aad = Bytes.empty, *, chunk_size : Int32 = CHUNK_SIZE) : Nil
-    box = stream_box(nonce, aad.to_slice, chunk_size)
+    encrypt_chunks(nonce, input, output, aad.to_slice, chunk_size)
+  end
+
+  private def encrypt_chunks(nonce : Bytes, input : IO, output : IO, aad : Bytes, chunk_size : Int32) : Nil
+    box = stream_box(nonce, aad, chunk_size)
     ciphertext = Bytes.new(chunk_size)
 
     Chunks.each(input, chunk_size, NONCE_SIZE) do |chunk, chunk_nonce|
@@ -97,7 +110,11 @@ class Ciphr::ChaCha20Poly1305
   # been written when a later one turns out to be modified or missing: on
   # `AuthenticationError`, discard the output.
   def decrypt_stream(nonce : Bytes, input : IO, output : IO, aad = Bytes.empty, *, chunk_size : Int32 = CHUNK_SIZE) : Nil
-    box = stream_box(nonce, aad.to_slice, chunk_size)
+    decrypt_chunks(nonce, input, output, aad.to_slice, chunk_size)
+  end
+
+  private def decrypt_chunks(nonce : Bytes, input : IO, output : IO, aad : Bytes, chunk_size : Int32) : Nil
+    box = stream_box(nonce, aad, chunk_size)
     plaintext = Bytes.new(chunk_size)
 
     Chunks.each(input, chunk_size + TAG_SIZE, NONCE_SIZE) do |chunk, chunk_nonce|
