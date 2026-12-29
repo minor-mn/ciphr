@@ -45,7 +45,7 @@ module Ciphr::Ed25519
 
     # Verifies a 64-byte Ed25519 *signature* of *message*. Returns `false` for a
     # malformed signature.
-    def verify(message, signature : Bytes) : Bool
+    def verify(message : Bytes, signature : Bytes) : Bool
       return false unless signature.size == SIGNATURE_SIZE
 
       r = signature[0, 32]
@@ -56,6 +56,11 @@ module Ciphr::Ed25519
 
       # s B = R + k A
       Point.multiply_add(s, k, @negated).encode == r
+    end
+
+    # :ditto:
+    def verify(message, signature : Bytes) : Bool
+      verify(message.to_slice, signature)
     end
 
     # Returns the 32 bytes of the key.

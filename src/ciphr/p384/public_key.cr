@@ -68,7 +68,7 @@ module Ciphr::P384
     #
     # *signature* is the 96-byte concatenation r || s, each a 48-byte
     # big-endian integer. Returns `false` for a malformed signature.
-    def verify(message, signature : Bytes, algorithm : Algorithm = Algorithm::SHA384) : Bool
+    def verify(message : Bytes, signature : Bytes, algorithm : Algorithm = Algorithm::SHA384) : Bool
       unless algorithm.sha256? || algorithm.sha384? || algorithm.sha512?
         raise ArgumentError.new("unsupported algorithm #{algorithm}")
       end
@@ -92,8 +92,13 @@ module Ciphr::P384
       n.reduce(point.affine_x) == r
     end
 
+    # :ditto:
+    def verify(message, signature : Bytes, algorithm : Algorithm = Algorithm::SHA384) : Bool
+      verify(message.to_slice, signature, algorithm)
+    end
+
     # Returns the leftmost 384 bits of the hash as an integer.
-    private def hash(message, algorithm : Algorithm) : Limbs
+    private def hash(message : Bytes, algorithm : Algorithm) : Limbs
       hash = algorithm.new_digest.update(message).final
       bytes = Bytes.new(COORDINATE_SIZE)
       size = Math.min(hash.size, bytes.size)

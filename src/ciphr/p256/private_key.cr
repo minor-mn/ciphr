@@ -55,7 +55,7 @@ module Ciphr::P256
     #
     # It is the 64-byte concatenation r || s, each a 32-byte big-endian integer.
     # The same message always gets the same signature (RFC 6979).
-    def sign(message) : Bytes
+    def sign(message : Bytes) : Bytes
       n = ORDER
       e = n.reduce(UInt256.decode(Digest::SHA256.digest(message)))
       d = n.to_montgomery(UInt256.decode(@key))
@@ -74,6 +74,11 @@ module Ciphr::P256
         UInt256.encode(s).copy_to(signature + 32)
         return signature
       end
+    end
+
+    # :ditto:
+    def sign(message) : Bytes
+      sign(message.to_slice)
     end
 
     # Returns the secret shared with the owner of *peer_public_key* (ECDH): the x
