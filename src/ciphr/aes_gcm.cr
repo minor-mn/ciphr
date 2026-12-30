@@ -8,6 +8,7 @@ require "./aes_gcm/*"
 abstract class Ciphr::AESGCM
   NONCE_SIZE = 12
   TAG_SIZE   = 16
+  BLOCK_SIZE = 16
 
   # Encryption alternates with hashing at this size to stay in the CPU cache.
   # Must be a multiple of `Instructions::CTR_SIZE`.
@@ -90,6 +91,20 @@ abstract class Ciphr::AESGCM
   end
 
   # Does not reveal the key.
+  # Encrypts one block of 16 bytes with the key alone, without a mode (FIPS
+  # 197), and returns the 16 bytes of the result.
+  #
+  # This is not for data: the same block always gets the same result. QUIC
+  # protects the headers of its packets with it (RFC 9001, section 5.4.3).
+  def encrypt_block(block : Bytes) : Bytes
+    raise ArgumentError.new("block must be #{BLOCK_SIZE} bytes") unless block.size == BLOCK_SIZE
+    # The key stream for a counter with the value of the block
+    counter = StaticArray(UInt32, 4).new { |i| IO::ByteFormat::BigEndian.decode(UInt32, block[4 * i, 4]) }
+    result = Bytes.new(BLOCK_SIZE)
+    xor(pointerof(counter), result, result)
+    result
+  end
+
   def inspect(io : IO) : Nil
     to_s(io)
   end

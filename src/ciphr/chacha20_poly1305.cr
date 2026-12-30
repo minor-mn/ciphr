@@ -56,6 +56,19 @@ class Ciphr::ChaCha20Poly1305
     @key = key.dup
   end
 
+  # Returns *size* bytes of the key stream of ChaCha20 alone (RFC 8439, section
+  # 2.4) for *key* and the 12 bytes of *nonce*, from the block *counter* on.
+  #
+  # This is not for data: nothing is authenticated. QUIC protects the headers
+  # of its packets with it (RFC 9001, section 5.4.4).
+  def self.key_stream(key : Bytes, nonce : Bytes, counter : UInt32, size : Int32) : Bytes
+    raise ArgumentError.new("key must be #{KEY_SIZE} bytes") unless key.size == KEY_SIZE
+    raise ArgumentError.new("nonce must be #{NONCE_SIZE} bytes") unless nonce.size == NONCE_SIZE
+    stream = Bytes.new(size)
+    ChaCha20.new(key, nonce).xor(counter, stream, stream)
+    stream
+  end
+
   # Encrypts *plaintext* and returns the ciphertext and its 16-byte tag.
   #
   # *aad* is authenticated but not encrypted, and is needed to decrypt.
