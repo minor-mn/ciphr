@@ -151,6 +151,20 @@ key.verify(message, signature) # => true or false (ES384)
 key.verify(message, signature, :sha256)
 ```
 
+### P-384 private keys
+
+`Ciphr::P384::PrivateKey` works like the P-256 one, with 48-byte keys and secrets. It
+signs with ES384 (ECDSA with P-384 and SHA-384).
+
+```crystal
+key = Ciphr::P384::PrivateKey.generate
+signature = key.sign(message)             # => Bytes (96 bytes, r || s)
+key.public_key.verify(message, signature) # => true
+
+key.to_slice                     # => Bytes (48 bytes), to store the key
+secret = key.shared_secret(peer) # => Bytes (48 bytes)
+```
+
 ### RSA public keys
 
 `Ciphr::RSA::PublicKey` verifies RSA signatures with PKCS#1 v1.5 (RS256, RS384,
@@ -321,6 +335,40 @@ Ciphr::MLKEM768::PrivateKey.new(stored_key) # loads it again
 
 A modified ciphertext gives a different secret, not an error. Combine the secret
 with one from X25519 by hashing both, to stay safe if either is broken.
+
+### ML-DSA signatures
+
+`Ciphr::MLDSA44`, `Ciphr::MLDSA65` and `Ciphr::MLDSA87` (FIPS 204) sign so that it is
+expected to withstand quantum computers. They differ in their strength and sizes:
+
+| | Public key | Signature |
+|---|---|---|
+| `MLDSA44` | 1312 bytes | 2420 bytes |
+| `MLDSA65` | 1952 bytes | 3309 bytes |
+| `MLDSA87` | 2592 bytes | 4627 bytes |
+
+```crystal
+key = Ciphr::MLDSA65::PrivateKey.generate
+signature = key.sign(message)             # => Bytes (3309 bytes)
+key.public_key.verify(message, signature) # => true
+
+key.public_key.to_slice # => Bytes (1952 bytes), send this to the peer
+# The peer; raises Ciphr::MLDSA::InvalidPublicKey for another size
+Ciphr::MLDSA65::PublicKey.new(bytes).verify(message, signature)
+
+key.to_slice                               # => Bytes (32 bytes), the seed to store
+Ciphr::MLDSA65::PrivateKey.new(stored_key) # loads it again
+```
+
+A message gets another signature each time. `sign(message, deterministic: true)` gives
+the same one. A context of up to 255 bytes tells what a signature is for, and it is
+only valid with the same one:
+
+```crystal
+signature = key.sign(message, "invoice")
+key.public_key.verify(message, signature, "invoice") # => true
+key.public_key.verify(message, signature)            # => false
+```
 
 ### ChaCha20-Poly1305 for SSH
 
